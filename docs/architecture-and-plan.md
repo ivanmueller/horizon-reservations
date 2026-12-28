@@ -1,9 +1,9 @@
 # Horizon Tours reservation system: architecture, plan and decisions
 
-Status: **awaiting approval. No application code has been written.**
+Status: **approved 2026-12-28. Phases 0 and 1 are built; phase 2 is next.**
 Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and both OpenAPI specs, read 2026-12-28 UTC.
 
-1. [Decisions needing approval](#1-decisions-needing-approval)
+1. [Decisions](#1-decisions)
 2. [Findings that shaped the design](#2-findings-that-shaped-the-design)
 3. [Architecture](#3-architecture)
 4. [Database](#4-database)
@@ -17,7 +17,17 @@ Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and bo
 
 ---
 
-## 1. Decisions needing approval
+## 1. Decisions
+
+**Decided by Horizon:**
+
+- **B1:** a fixed number of seats per departure, which staff can raise or lower at any time.
+- **B4:** private and charter tours will be sold through GYG, in part 2, after the first release.
+- **B5:** no part-route trips and no separately chosen returns. One departure uses one vehicle run.
+- **T2:** delegated ("smartest and fastest"). `datamodel-code-generator` was tried on both GYG specs and works.
+- **T3:** delegated ("robust, smart, fast"). Google Cloud, Montréal. Nothing has been created yet.
+
+**Using the recommended default unless you say otherwise:** all other rows below. Those with business consequences are B3, B6, B7, B8, B9, B10 and B11.
 
 "Blocks" is the first phase that cannot finish without the answer.
 
@@ -86,6 +96,7 @@ The first row is a synthetic example.
 | Hold time | The reserve page says at least 1 hour; the spec says at least 15 minutes and recommends 60 | 60 minutes |
 | Bad category | The partner FAQ says `INVALID_CATEGORY`; the spec says `INVALID_TICKET_CATEGORY` | Follow the spec |
 | Unknown product on `book` | The overview allows `INVALID_PRODUCT` everywhere; the `book` spec omits it | `VALIDATION_FAILURE` |
+| `book` request | The schema requires `currency`, `retailPrice` and `comment`; three of GYG's own examples omit one or more | Accept requests without them |
 | Notification sandbox | The change log mentions one; the spec lists only production | Take the URL from the Integrator Portal and keep it in configuration |
 
 ---
@@ -156,6 +167,8 @@ The *fingerprint* is a hash of product, departure and sorted category counts.
 ---
 
 ## 5. Reservation engine rules
+
+**Raising and lowering seats.** The limit belongs to the vehicle run, so products sharing the bus change together. It cannot go below seats already sold or held, or above the seats of the assigned vehicles. Setting it to exactly the seats taken stops further sales. Every change needs a name and a reason, and is audited.
 
 **Seats available** = `seats_sellable` − active held seats − confirmed seats, across *all* products on the run. It is calculated from the rows each time. There is no stored counter to drift.
 
@@ -279,7 +292,9 @@ Each phase ends with passing tests and a review.
 3. GYG's final test. Per its FAQ, its team uses *active* GYG options in that phase. We should offer a new, dedicated option and agree the dates first.
 4. Connecting each real product.
 
-**Not in this release:** Viator, website booking, payments, staff web interface, group pricing, time-period products, price over API, add-ons, redemption. The schema leaves room for them.
+**Part 2:** private and charter tours, sold through GYG as `GROUP` products. Each one takes a whole vehicle run.
+
+**Also not in this release:** Viator, website booking, payments, staff web interface, time-period products, price over API, add-ons, redemption. The schema leaves room for them.
 
 ---
 
