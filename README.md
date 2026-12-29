@@ -1,6 +1,7 @@
 # Horizon reservations
 
-Reservation and operations system for Horizon Tours. See
+Reservation and operations system for Horizon Tours. New here? Start with the
+[review brief](docs/review-brief.md). See also
 [architecture, plan and decisions](docs/architecture-and-plan.md).
 
 Built so far: the reservation engine, all six GetYourGuide functions, the background
