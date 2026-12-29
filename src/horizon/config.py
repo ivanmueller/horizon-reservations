@@ -14,6 +14,10 @@ class Environment(StrEnum):
     SANDBOX = "sandbox"
     PRODUCTION = "production"
 
+    @property
+    def hosted(self) -> bool:
+        return self in (Environment.SANDBOX, Environment.PRODUCTION)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="HORIZON_", env_file=".env", extra="ignore")

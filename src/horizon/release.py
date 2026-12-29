@@ -1,0 +1,62 @@
+"""Prepares the database for a release. Runs with the administrator account."""
+
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from psycopg import sql
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import Engine
+
+from horizon.config import Environment
+from horizon.db import label_database
+
+APP_ROLE = "horizon_app"
+READ_ONLY_TABLES = ("alembic_version", "database_environment")
+
+
+class ReleaseSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="HORIZON_", env_file=".env", extra="ignore")
+
+    app_database_password: SecretStr = Field(min_length=24)
+
+
+def prepare_database(
+    engine: Engine, environment: Environment, password: str, role: str = APP_ROLE
+) -> None:
+    """Update the schema, label the database and give the application its limited account."""
+    command.upgrade(Config(Path("alembic.ini")), "head")
+    label_database(engine, environment)
+    _limit_application(engine, role, password)
+
+
+def _limit_application(engine: Engine, role: str, password: str) -> None:
+    """The application can neither change the schema nor alter the audit history."""
+    with engine.begin() as connection:
+        raw = connection.connection.driver_connection
+        assert raw is not None  # noqa: S101  (for the type checker)
+        name = sql.Identifier(role)
+        # Send only a hash, so the password cannot appear in the database's log.
+        secret = raw.pgconn.encrypt_password(
+            password.encode(), role.encode(), b"scram-sha-256"
+        ).decode()
+        with raw.cursor() as cursor:
+            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [role])
+            verb = sql.SQL("ALTER" if cursor.fetchone() else "CREATE")
+            cursor.execute(
+                sql.SQL("{} ROLE {} LOGIN PASSWORD {}").format(verb, name, sql.Literal(secret))
+            )
+            cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(name))
+            cursor.execute(
+                sql.SQL(
+                    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {}"
+                ).format(name)
+            )
+            cursor.execute(sql.SQL("REVOKE UPDATE, DELETE ON audit_events FROM {}").format(name))
+            for table in READ_ONLY_TABLES:
+                cursor.execute(
+                    sql.SQL("REVOKE INSERT, UPDATE, DELETE ON {} FROM {}").format(
+                        sql.Identifier(table), name
+                    )
+                )

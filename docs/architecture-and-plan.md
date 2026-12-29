@@ -1,6 +1,6 @@
 # Horizon Tours reservation system: architecture, plan and decisions
 
-Status: **approved 2026-12-28. Phases 0 to 4 are built; phase 5 (sandbox hosting) is next.** See also the [runbook](runbook.md).
+Status: **approved 2026-12-28. Phases 0 to 4 are built; phase 5 (sandbox hosting) is prepared, with nothing created yet.** See also the [runbook](runbook.md) and [hosting and costs](hosting.md).
 Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and both OpenAPI specs, read 2026-12-28 UTC.
 
 1. [Decisions](#1-decisions)
@@ -54,7 +54,7 @@ Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and bo
 | T1 | Stack | **Python 3.13, FastAPI, PostgreSQL 16, SQLAlchemy 2, Alembic.** One application and one background worker from the same codebase. No Redis, Celery or microservices. | PostgreSQL already provides the locking, the job queue and the audit store. | Phase 0 |
 | T2 | Code generation from the GYG specs | **`datamodel-code-generator`** instead of the OpenAPI Generator named in the GYG skill. | It gives the same read-only generated contract without a Java or Docker build step. This departs from the skill, so it needs your agreement. If a trial in phase 0 fails, we use OpenAPI Generator. | Phase 0 |
 | T3 | Hosting | **Google Cloud, Montréal region**: Cloud Run and Cloud SQL, with at least one instance always running. AWS `ca-central-1` is equivalent if you already use AWS. | Canadian data residency, managed backups and little server administration. GYG requires 99.8% uptime. | Phase 5 |
-| T4 | Domains | `gyg-sandbox.<your domain>` and `gyg.<your domain>`. | GYG needs public HTTPS URLs. | Phase 5 |
+| T4 | Domains | Sandbox: Google's free HTTPS address. Production: `gyg.<your domain>`. | GYG needs public HTTPS URLs. | Phase 6 |
 | T5 | Staff interface | **Command-line tools only until certification**, then a small staff web interface. | GYG does not test it, but operations will need it before volume grows. | None |
 | T6 | Alerts | Error tracking plus an uptime check, sent to a named person. | GYG expects action and a reply on failed bookings within 48 hours. | Go-live |
 

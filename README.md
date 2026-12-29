@@ -4,7 +4,7 @@ Reservation and operations system for Horizon Tours. See
 [architecture, plan and decisions](docs/architecture-and-plan.md).
 
 Built so far: the reservation engine, all six GetYourGuide functions, the background
-worker and staff commands. Hosting and certification come next.
+worker, staff commands and the hosting setup (not created yet). Certification comes next.
 
 ## Development
 
@@ -20,7 +20,7 @@ uv sync
 uv run pytest
 ```
 
-Faster, with test files running side by side (needs permission to create databases):
+Faster, with test files running side by side (needs permission to create databases and roles):
 
 ```bash
 ./scripts/test.sh
@@ -69,7 +69,8 @@ Every answer is HTTP 200 with either `data` or `errorCode`. Each request is reco
 
 ## Daily use
 
-See the [runbook](docs/runbook.md) for staff commands, the worker and troubleshooting.
+See the [runbook](docs/runbook.md) for staff commands, the worker and troubleshooting, and
+[hosting](docs/hosting.md) for setup, releases and costs.
 
 ## GetYourGuide models
 

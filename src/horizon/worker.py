@@ -6,13 +6,15 @@ Run one worker per environment. A second one waits as a standby.
 import logging
 import threading
 from collections.abc import Callable
+from datetime import timedelta
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, exists, select, text
 from sqlalchemy.orm import Session
 
 from horizon.channels.gyg.notifier import Notifier
 from horizon.clock import Clock
 from horizon.engine.inventory import expire_holds, runs_with_overdue_holds
+from horizon.models import NotificationOutbox, Reservation
 from horizon.retention import anonymise_old_bookings, delete_old_api_log
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,18 @@ logger = logging.getLogger(__name__)
 SECONDS_BETWEEN_ROUNDS = 5
 ROUNDS_BETWEEN_RETENTION = 720  # hourly
 _LOCK_ID = 4_867_001
+# Longer than any normal wait, including the pause after "too many requests".
+LATE = timedelta(minutes=30)
+
+
+def worker_is_late(session: Session, now: Clock) -> bool:
+    """Whether work has been due for so long that the worker must have stopped."""
+    limit = now() - LATE
+    holds = exists().where(Reservation.status == "held", Reservation.held_until < limit)
+    messages = exists().where(
+        NotificationOutbox.failed_at.is_(None), NotificationOutbox.next_attempt_at < limit
+    )
+    return bool(session.scalar(select(holds | messages)))
 
 
 class Worker:

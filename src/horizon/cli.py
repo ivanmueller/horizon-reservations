@@ -26,6 +26,7 @@ from horizon.db import check_environment, label_database, make_engine, make_web_
 from horizon.engine import inventory
 from horizon.engine.errors import EngineError, InvalidRequest, ProductNotFound
 from horizon.localtime import InvalidLocalTime, check_timezone_data, to_utc
+from horizon.logs import use_json_logs
 from horizon.models import (
     Booking,
     Channel,
@@ -35,6 +36,7 @@ from horizon.models import (
     Product,
     VehicleRun,
 )
+from horizon.release import ReleaseSettings, prepare_database
 from horizon.worker import Worker
 
 Command = Callable[[Session, argparse.Namespace], str]
@@ -300,13 +302,18 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "label-database", help="mark a new database with this environment's name (once)"
     )
+    commands.add_parser(
+        "prepare-database",
+        help="update the schema and the application's database account (each release)",
+    )
     return parser
 
 
 def _run_worker(settings: Settings) -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    # Its request lines add nothing to our own log.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    if settings.environment.hosted:
+        use_json_logs()
+    else:
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     notify = GygNotifySettings()
     notify.check_allowed(settings.environment)
     engine: Engine = make_web_engine(settings.database_url.get_secret_value())
@@ -329,6 +336,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "label-database":
         label_database(engine, settings.environment)
         print(f"This database belongs to {settings.environment.value}.")
+        return 0
+
+    if args.command == "prepare-database":
+        password = ReleaseSettings().app_database_password  # type: ignore[call-arg]
+        prepare_database(engine, settings.environment, password.get_secret_value())
+        print(f"The {settings.environment.value} database is ready.")
         return 0
 
     check_environment(engine, settings.environment)

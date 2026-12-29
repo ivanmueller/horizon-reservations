@@ -66,7 +66,7 @@ def test_app_starts_only_against_its_own_database(db, database_url):
         return create_app(Settings(environment=environment, database_url=database_url), gyg)
 
     with TestClient(app("test")) as client:
-        assert client.get("/healthz").json() == {"status": "ok"}
+        assert client.get("/health").json() == {"status": "ok"}
         assert client.post("/1/reserve/").json()["errorCode"] == "AUTHORIZATION_FAILURE"
     with pytest.raises(EnvironmentMismatch), TestClient(app("production")):
         pass
