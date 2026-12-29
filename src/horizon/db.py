@@ -12,7 +12,27 @@ class EnvironmentMismatch(RuntimeError):
 def make_engine(url: str) -> Engine:
     # READ COMMITTED matters: after waiting for a row lock, the next statement must see
     # what the previous lock holder committed.
-    return create_engine(url, isolation_level="READ COMMITTED", pool_pre_ping=True)
+    return create_engine(
+        url, isolation_level="READ COMMITTED", pool_pre_ping=True, hide_parameters=True
+    )
+
+
+def make_web_engine(url: str) -> Engine:
+    """An engine that gives up in time to answer a partner within its 10 second limit."""
+    return create_engine(
+        url,
+        isolation_level="READ COMMITTED",
+        pool_pre_ping=True,
+        # Keep customer details out of error messages.
+        hide_parameters=True,
+        pool_size=10,
+        max_overflow=10,
+        pool_timeout=3,
+        connect_args={
+            "connect_timeout": 3,
+            "options": "-c lock_timeout=4000 -c statement_timeout=6000",
+        },
+    )
 
 
 def label_database(engine: Engine, environment: Environment) -> None:

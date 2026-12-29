@@ -3,7 +3,8 @@
 Reservation and operations system for Horizon Tours. See
 [architecture, plan and decisions](docs/architecture-and-plan.md).
 
-Built so far: the reservation engine. The GetYourGuide endpoints are not built yet.
+Built so far: the reservation engine, and the GetYourGuide availability, reserve and
+cancel-reservation endpoints. Booking and notifications come next.
 
 ## Development
 
@@ -19,6 +20,12 @@ uv sync
 uv run pytest
 ```
 
+Faster, with test files running side by side (needs permission to create databases):
+
+```bash
+./scripts/test.sh
+```
+
 To run the application, copy `.env.example` to `.env`, fill it in, then prepare the database:
 
 ```bash
@@ -28,6 +35,24 @@ uv run alembic upgrade head
 ```bash
 uv run horizon label-database
 ```
+
+```bash
+uv run uvicorn --factory horizon.app:create_app
+```
+
+## GetYourGuide endpoints
+
+| Endpoint | Status |
+|---|---|
+| `GET /1/get-availabilities/` | Built |
+| `POST /1/reserve/` | Built |
+| `POST /1/cancel-reservation/` | Built |
+| `POST /1/book/`, `POST /1/cancel-booking/` | Phase 3 |
+| Notify availability | Phase 4 |
+
+Every answer is HTTP 200 with either `data` or `errorCode`. Each request is recorded in
+`api_exchanges` with personal data removed. An `INTERNAL_SYSTEM_FAILURE` message contains the
+`request_id` to look up there and in the application log.
 
 ## Raising or lowering seats
 

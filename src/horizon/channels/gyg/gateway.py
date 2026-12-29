@@ -1,0 +1,166 @@
+"""What every GetYourGuide endpoint shares: login, parsing, errors, format and logging.
+
+Every answer is HTTP 200 with either `data` or `errorCode`, never both. GetYourGuide treats
+any other status as a server failure.
+"""
+
+import json
+import logging
+import time
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+from fastapi import Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from sqlalchemy import Engine
+from sqlalchemy.orm import Session
+
+from horizon.audit import Actor
+from horizon.channels.gyg.auth import Authenticator
+from horizon.channels.gyg.errors import GygError, from_engine, from_validation
+from horizon.clock import Clock
+from horizon.engine.errors import EngineError
+from horizon.models import ApiExchange
+
+logger = logging.getLogger(__name__)
+
+MAX_BODY_BYTES = 1_000_000
+
+# Only these fields are logged. Anything else, including fields GetYourGuide may add later,
+# could be personal data and is replaced.
+_LOGGED_FIELDS = {
+    "data", "productId", "fromDateTime", "toDateTime", "dateTime", "bookingItems", "category",
+    "count", "groupSize", "retailPrice", "currency", "language", "gygBookingReference",
+    "gygActivityReference", "reservationReference", "reservationExpiration", "bookingReference",
+    "errorCode", "errorMessage", "ticketCategory", "participantsConfiguration", "min", "max",
+}  # fmt: skip
+
+Handler = Callable[[Session, dict[str, Any], Actor], dict[str, Any]]
+
+
+class Gateway:
+    def __init__(
+        self, engine: Engine, authenticator: Authenticator, clock: Clock, channel: str
+    ) -> None:
+        self._engine = engine
+        self._authenticator = authenticator
+        self._clock = clock
+        self.channel = channel
+
+    async def serve(self, request: Request, handler: Handler) -> JSONResponse:
+        started = time.monotonic()
+        request_id = uuid.uuid4().hex
+        payload: dict[str, Any] | None = None
+        try:
+            # Before the body is read, so strangers cannot make us do any work.
+            self._authenticator.check(request.headers.get("authorization"))
+            payload = await _read(request)
+            data = await run_in_threadpool(self._run, handler, payload, request_id)
+            body: dict[str, Any] = {"data": data}
+        except GygError as error:
+            body = error.body
+        except EngineError as error:
+            body = self._translate(error, request_id)
+        except ValidationError as error:
+            body = from_validation(error).body
+        except Exception:
+            body = _unexpected(request_id)
+
+        if body.get("errorCode") != "RATE_LIMIT_EXCEEDED":
+            duration_ms = round((time.monotonic() - started) * 1000)
+            endpoint = request.url.path.strip("/")
+            await run_in_threadpool(self._log, request_id, endpoint, payload, body, duration_ms)
+        return JSONResponse(body)
+
+    def _run(self, handler: Handler, payload: dict[str, Any], request_id: str) -> dict[str, Any]:
+        with Session(self._engine) as session, session.begin():
+            return handler(session, payload, Actor(f"channel:{self.channel}", request_id))
+
+    @staticmethod
+    def _translate(error: EngineError, request_id: str) -> dict[str, Any]:
+        try:
+            return from_engine(error).body
+        except KeyError:
+            return _unexpected(request_id)
+
+    def _log(
+        self,
+        request_id: str,
+        endpoint: str,
+        payload: dict[str, Any] | None,
+        body: dict[str, Any],
+        duration_ms: int,
+    ) -> None:
+        """Uses its own transaction, so failed requests are kept. Never fails a request."""
+        try:
+            with Session(self._engine) as session, session.begin():
+                session.add(
+                    ApiExchange(
+                        at=self._clock(),
+                        channel=self.channel,
+                        request_id=request_id,
+                        endpoint=endpoint,
+                        request=None if payload is None else redact(payload),
+                        response=redact(body),
+                        error_code=body.get("errorCode"),
+                        duration_ms=duration_ms,
+                    )
+                )
+        except Exception:
+            logger.exception("Could not log API exchange %s", request_id)
+
+
+def _unexpected(request_id: str) -> dict[str, Any]:
+    logger.exception("Unexpected error in request %s", request_id)
+    return GygError(
+        "INTERNAL_SYSTEM_FAILURE", f"An unexpected error occurred. Reference: {request_id}"
+    ).body
+
+
+async def _read(request: Request) -> dict[str, Any]:
+    if request.method == "GET":
+        return {name: _clean(value) for name, value in request.query_params.items()}
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_BODY_BYTES:
+            raise GygError("VALIDATION_FAILURE", "The request is too large.")
+    try:
+        payload = _clean(json.loads(raw))
+    except (ValueError, RecursionError):
+        raise GygError("VALIDATION_FAILURE", "The request is not valid JSON.") from None
+    if not isinstance(payload, dict):
+        raise GygError("VALIDATION_FAILURE", "The request must be a JSON object.")
+    return payload
+
+
+def _clean(value: Any) -> Any:
+    """Remove the few characters that are legal in JSON but that PostgreSQL cannot store."""
+    if isinstance(value, str):
+        return value.replace("\x00", "").encode("utf-8", "replace").decode()
+    if isinstance(value, list):
+        return [_clean(item) for item in value]
+    if isinstance(value, dict):
+        return {_clean(key): _clean(item) for key, item in value.items()}
+    return value
+
+
+def redact(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            # A year of departures would swamp the log; the count is enough.
+            key: len(item)
+            if key == "availabilities"
+            else redact(item)
+            if key in _LOGGED_FIELDS
+            else "[hidden]"
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [redact(item) for item in value[:20]]
+    if isinstance(value, str):
+        return value[:300]
+    return value

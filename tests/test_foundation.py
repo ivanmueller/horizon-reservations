@@ -15,7 +15,7 @@ from horizon import localtime
 from horizon.app import create_app
 from horizon.channels.gyg.generated import gyg_api, supplier_api
 from horizon.cli import main
-from horizon.config import Settings
+from horizon.config import GygSettings, Settings
 from horizon.db import EnvironmentMismatch
 from horizon.models import Base
 
@@ -60,11 +60,29 @@ def test_settings_have_no_defaults(monkeypatch, tmp_path):
 
 
 def test_app_starts_only_against_its_own_database(db, database_url):
-    with TestClient(create_app(Settings(environment="test", database_url=database_url))) as client:
+    gyg = GygSettings(username="synthetic-user", password="synthetic-password-0123456789")
+
+    def app(environment):
+        return create_app(Settings(environment=environment, database_url=database_url), gyg)
+
+    with TestClient(app("test")) as client:
         assert client.get("/healthz").json() == {"status": "ok"}
-    wrong = create_app(Settings(environment="production", database_url=database_url))
-    with pytest.raises(EnvironmentMismatch), TestClient(wrong):
+        assert client.post("/1/reserve/").json()["errorCode"] == "AUTHORIZATION_FAILURE"
+    with pytest.raises(EnvironmentMismatch), TestClient(app("production")):
         pass
+
+
+def test_weak_or_incomplete_credentials_are_refused(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    good = {"username": "synthetic-user", "password": "synthetic-password-0123456789"}
+    for bad in (
+        {},
+        {**good, "password": "short"},
+        {**good, "username": ""},
+        {**good, "previous_username": "synthetic-old"},
+    ):
+        with pytest.raises(ValidationError):
+            GygSettings(**bad)
 
 
 # --- structure ---

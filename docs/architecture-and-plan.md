@@ -1,6 +1,6 @@
 # Horizon Tours reservation system: architecture, plan and decisions
 
-Status: **approved 2026-12-28. Phases 0 and 1 are built; phase 2 is next.**
+Status: **approved 2026-12-28. Phases 0 to 2 are built; phase 3 is next.**
 Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and both OpenAPI specs, read 2026-12-28 UTC.
 
 1. [Decisions](#1-decisions)
@@ -58,7 +58,9 @@ Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and bo
 | T5 | Staff interface | **Command-line tools only until certification**, then a small staff web interface. | GYG does not test it, but operations will need it before volume grows. | None |
 | T6 | Alerts | Error tracking plus an uptime check, sent to a named person. | GYG expects action and a reply on failed bookings within 48 hours. | Go-live |
 
-**Please also confirm who has, or will create, the Integrator Portal account.** Register it as a system for a **single supplier**. That choice limits testing to the configurations you use.
+**Integrator Portal:** registered as a **single supplier** system (confirmed 2026-12-28), which limits testing to the configurations you use.
+
+**Product mapping table (B2):** to be filled in once the API is complete and can be tested.
 
 ### Product mapping table
 
@@ -230,7 +232,7 @@ We skip decreases caused by GYG on the *same* product. The change and its outbox
 
 ## 7. Security, audit and privacy
 
-- **Authentication:** Basic Auth over HTTPS, as GYG requires. Credentials are long and random, different per environment, compared in constant time and checked before the body is read. Two may be valid at once to allow rotation. Repeated failures are rate-limited.
+- **Authentication:** Basic Auth over HTTPS, as GYG requires. Credentials are long and random, different per environment, compared in constant time and checked before the body is read. Two may be valid at once to allow rotation. After 30 failures in a minute, further wrong attempts get `RATE_LIMIT_EXCEEDED`; correct credentials always work, so nobody can lock GYG out.
 - **Secrets:** held in the hosting provider's secret manager. The repository has only `.env.example` with empty values, and CI scans for secrets.
 - **Database access:** the application's account cannot alter the schema, or update or delete audit events. Migrations use a separate account.
 - **Audit:** every inventory, reservation, booking and staff change records actor, time, request ID and before/after values, in the same transaction as the change.

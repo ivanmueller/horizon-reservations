@@ -270,6 +270,20 @@ class Passenger(WithId, Base):
     redeemed_at: Mapped[datetime | None]
 
 
+class ApiExchange(WithId, Base):
+    """One partner request and our answer, with personal data removed. Kept for a limited time."""
+
+    __tablename__ = "api_exchanges"
+    at: Mapped[datetime] = mapped_column(index=True)
+    channel: Mapped[str]
+    request_id: Mapped[str] = mapped_column(unique=True)
+    endpoint: Mapped[str]
+    request: Mapped[dict[str, Any] | None]
+    response: Mapped[dict[str, Any]]
+    error_code: Mapped[str | None]
+    duration_ms: Mapped[int]
+
+
 class AuditEvent(WithId, Base):
     """Append-only: a database trigger rejects changes and deletions."""
 
