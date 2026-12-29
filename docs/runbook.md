@@ -32,7 +32,7 @@ uv run horizon load setup/synthetic.toml --by dana
 
 ## The worker
 
-`horizon worker` must always be running, one per environment. A second one waits as a standby. Every 5 seconds it expires overdue holds and sends notifications; every hour it applies data retention.
+The worker must always be running, one per environment. In the sandbox it runs inside the web server (`HORIZON_RUN_WORKER=true`); otherwise start `horizon worker`. A second one waits as a standby. Every 5 seconds it expires overdue holds and sends notifications; every hour it applies data retention.
 
 If it stops, no booking is lost and nothing is oversold. GYG just learns about changes later.
 

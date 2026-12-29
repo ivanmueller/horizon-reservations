@@ -7,8 +7,9 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY alembic.ini ./
 COPY migrations migrations
 COPY setup setup
+COPY scripts/release.sh ./
 COPY src src
 RUN uv sync --locked --no-dev --no-editable
 USER nobody
-# Cloud Run sets PORT and records each request itself, so uvicorn's access log is off.
+# Every partner request is already recorded in the database.
 CMD ["sh", "-c", "exec uvicorn --factory horizon.app:create_app --host 0.0.0.0 --port ${PORT:-8080} --no-access-log"]

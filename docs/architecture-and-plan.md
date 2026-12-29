@@ -1,6 +1,6 @@
 # Horizon Tours reservation system: architecture, plan and decisions
 
-Status: **approved 2026-12-28. Phases 0 to 4 are built; phase 5 (sandbox hosting) is prepared, with nothing created yet.** See also the [runbook](runbook.md) and [hosting and costs](hosting.md).
+Status: **approved 2026-12-28. Phases 0 to 4 are built; phase 5 (sandbox hosting) is ready to switch on.** See also the [runbook](runbook.md) and [sandbox setup](hosting.md).
 Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and both OpenAPI specs, read 2026-12-28 UTC.
 
 1. [Decisions](#1-decisions)
@@ -25,7 +25,7 @@ Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and bo
 - **B4:** private and charter tours will be sold through GYG, in part 2, after the first release.
 - **B5:** no part-route trips and no separately chosen returns. One departure uses one vehicle run.
 - **T2:** delegated ("smartest and fastest"). `datamodel-code-generator` was tried on both GYG specs and works.
-- **T3:** delegated ("robust, smart, fast"). Google Cloud, Montréal. Nothing has been created yet.
+- **T3:** quickest, easiest and cheapest first; scaling and risks after testing. Replaces the earlier Google Cloud choice.
 
 **Using the recommended default unless you say otherwise:** all other rows below. Those with business consequences are B3, B6, B7, B8, B9, B10 and B11.
 
@@ -53,8 +53,8 @@ Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and bo
 |---|---|---|---|---|
 | T1 | Stack | **Python 3.13, FastAPI, PostgreSQL 16, SQLAlchemy 2, Alembic.** One application and one background worker from the same codebase. No Redis, Celery or microservices. | PostgreSQL already provides the locking, the job queue and the audit store. | Phase 0 |
 | T2 | Code generation from the GYG specs | **`datamodel-code-generator`** instead of the OpenAPI Generator named in the GYG skill. | It gives the same read-only generated contract without a Java or Docker build step. This departs from the skill, so it needs your agreement. If a trial in phase 0 fails, we use OpenAPI Generator. | Phase 0 |
-| T3 | Hosting | **Google Cloud, Montréal region**: Cloud Run and Cloud SQL, with at least one instance always running. AWS `ca-central-1` is equivalent if you already use AWS. | Canadian data residency, managed backups and little server administration. GYG requires 99.8% uptime. | Phase 5 |
-| T4 | Domains | Sandbox: Google's free HTTPS address. Production: `gyg.<your domain>`. | GYG needs public HTTPS URLs. | Phase 6 |
+| T3 | Hosting | Sandbox: **one small Fly.io server in Toronto and a free Supabase database in Canada**. Production hosting is decided after testing. | Quickest, easiest and cheapest way to start. | Phase 6 |
+| T4 | Domains | Sandbox: Fly.io's free HTTPS address. Production: `gyg.<your domain>`. | GYG needs public HTTPS URLs. | Phase 6 |
 | T5 | Staff interface | **Command-line tools only until certification**, then a small staff web interface. | GYG does not test it, but operations will need it before volume grows. | None |
 | T6 | Alerts | Error tracking plus an uptime check, sent to a named person. | GYG expects action and a reply on failed bookings within 48 hours. | Go-live |
 

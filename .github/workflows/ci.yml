@@ -2,6 +2,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -34,47 +35,22 @@ jobs:
         with:
           fetch-depth: 0
       - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact
-  hosting:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.14.3
-      - run: terraform -chdir=hosting fmt -check
-      - run: terraform -chdir=hosting init -backend=false -lockfile=readonly
-      - run: terraform -chdir=hosting validate
-      - run: docker build -t horizon .
-  # Does nothing until the sandbox exists and its details are saved as repository variables.
-  # See docs/hosting.md.
+  # Skips itself until the three secrets exist. See docs/hosting.md.
   deploy-sandbox:
-    needs: [test, secrets, hosting]
+    needs: [test, secrets]
     if: >-
-      github.event_name == 'push' && vars.SANDBOX_PROJECT != ''
+      github.event_name != 'pull_request'
       && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     concurrency: deploy-sandbox
-    permissions:
-      contents: read
-      id-token: write
     env:
-      REGION: northamerica-northeast1
-      IMAGE: northamerica-northeast1-docker.pkg.dev/${{ vars.SANDBOX_PROJECT }}/horizon/horizon:${{ github.sha }}
-      CLOUDSDK_CORE_PROJECT: ${{ vars.SANDBOX_PROJECT }}
-      CLOUDSDK_RUN_REGION: northamerica-northeast1
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      DATABASE_URL: ${{ secrets.SANDBOX_DATABASE_URL }}
+      GYG_PASSWORD: ${{ secrets.SANDBOX_GYG_PASSWORD }}
+      NOTIFY_URL: ${{ secrets.SANDBOX_NOTIFY_URL }}
+      NOTIFY_USERNAME: ${{ secrets.SANDBOX_NOTIFY_USERNAME }}
+      NOTIFY_PASSWORD: ${{ secrets.SANDBOX_NOTIFY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      # Short-lived sign-in: no Google key is stored in GitHub.
-      - uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.SANDBOX_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.SANDBOX_DEPLOYER }}
-      - uses: google-github-actions/setup-gcloud@v2
-      - run: gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
-      - run: docker build -t "$IMAGE" . && docker push "$IMAGE"
-      # The old version keeps running until this succeeds.
-      - run: gcloud run jobs update horizon-prepare-database --image "$IMAGE"
-      - run: gcloud run jobs execute horizon-prepare-database --wait
-      - run: gcloud run jobs update horizon-staff --image "$IMAGE"
-      - run: gcloud run worker-pools update horizon-worker --image "$IMAGE" --command horizon --args worker
-      - run: gcloud run services update horizon-api --image "$IMAGE"
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+      - run: ./scripts/deploy_sandbox.sh

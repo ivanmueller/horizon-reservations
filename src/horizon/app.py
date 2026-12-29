@@ -1,3 +1,4 @@
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,7 +12,7 @@ from horizon.config import GygSettings, Settings, get_settings
 from horizon.db import check_environment, make_web_engine
 from horizon.localtime import check_timezone_data
 from horizon.logs import use_json_logs
-from horizon.worker import worker_is_late
+from horizon.worker import prepare_worker, worker_is_late
 
 
 def create_app(settings: Settings | None = None, gyg: GygSettings | None = None) -> FastAPI:
@@ -21,11 +22,20 @@ def create_app(settings: Settings | None = None, gyg: GygSettings | None = None)
     gyg = gyg or GygSettings()  # type: ignore[call-arg]  # values come from the environment
     engine = make_web_engine(settings.database_url.get_secret_value())
 
+    work = prepare_worker(settings, engine) if settings.run_worker else None
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         check_timezone_data()
         check_environment(engine, settings.environment)
+        stop = threading.Event()
+        worker = threading.Thread(target=work, args=[stop], name="horizon-worker") if work else None
+        if worker:
+            worker.start()
         yield
+        stop.set()
+        if worker:
+            worker.join()
         engine.dispose()
 
     # No public API documentation pages: partners have their own specs.
@@ -33,7 +43,6 @@ def create_app(settings: Settings | None = None, gyg: GygSettings | None = None)
     app = FastAPI(title="Horizon", lifespan=lifespan, openapi_url=None, redirect_slashes=False)
     app.include_router(create_router(engine, gyg.credentials(), system_clock))
 
-    # Not "/healthz": Cloud Run reserves some paths that end in "z".
     @app.get("/health")
     def health() -> dict[str, str]:
         with engine.connect() as connection:

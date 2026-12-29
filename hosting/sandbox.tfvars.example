@@ -1,6 +1,0 @@
-# Copy to sandbox.tfvars (ignored by git) and fill in.
-project         = ""
-billing_account = ""
-alert_email     = ""
-monthly_budget  = "150"
-github_branch   = "claude/cool-wright-t3dmog"

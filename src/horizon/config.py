@@ -4,7 +4,7 @@ from enum import StrEnum
 from functools import lru_cache
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,17 @@ class Settings(BaseSettings):
     # Neither has a default: a missing value must stop startup, not pick an environment.
     environment: Environment
     database_url: SecretStr
+    # Do the background work inside the web server, so that one small server is enough.
+    run_worker: bool = False
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_our_driver(cls, url: SecretStr) -> SecretStr:
+        """Accept an address exactly as database providers show it."""
+        scheme, separator, rest = url.get_secret_value().strip().partition("://")
+        if scheme in ("postgres", "postgresql"):
+            scheme = "postgresql+psycopg"
+        return SecretStr(scheme + separator + rest)
 
 
 class GygSettings(BaseSettings):

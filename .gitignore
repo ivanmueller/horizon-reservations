@@ -5,6 +5,3 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 dist/
-hosting/.terraform/
-hosting/*.tfvars
-*.tfstate*

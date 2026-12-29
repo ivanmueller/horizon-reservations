@@ -7,28 +7,43 @@ from alembic.config import Config
 from psycopg import sql
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from horizon.config import Environment
 from horizon.db import label_database
 
 APP_ROLE = "horizon_app"
+SUPABASE_API_ROLES = ("anon", "authenticated", "service_role")
 READ_ONLY_TABLES = ("alembic_version", "database_environment")
 
 
 class ReleaseSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="HORIZON_", env_file=".env", extra="ignore")
 
-    app_database_password: SecretStr = Field(min_length=24)
+    # Set: the application gets its own limited account. Not set: it shares this one.
+    app_database_password: SecretStr | None = Field(default=None, min_length=24)
 
 
 def prepare_database(
-    engine: Engine, environment: Environment, password: str, role: str = APP_ROLE
+    engine: Engine, environment: Environment, password: str | None, role: str = APP_ROLE
 ) -> None:
-    """Update the schema, label the database and give the application its limited account."""
+    """Update the schema, label the database and limit who can use it."""
     command.upgrade(Config(Path("alembic.ini")), "head")
     label_database(engine, environment)
-    _limit_application(engine, role, password)
+    _close_public_access(engine)
+    if password:
+        _limit_application(engine, role, password)
+
+
+def _close_public_access(engine: Engine) -> None:
+    """Supabase offers every table on a public web API. Ours hold customer details."""
+    with engine.begin() as connection:
+        for role in connection.scalars(
+            text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:roles)"),
+            {"roles": list(SUPABASE_API_ROLES)},
+        ).all():
+            for kind in ("TABLES", "SEQUENCES", "FUNCTIONS"):
+                connection.execute(text(f"REVOKE ALL ON ALL {kind} IN SCHEMA public FROM {role}"))
 
 
 def _limit_application(engine: Engine, role: str, password: str) -> None:

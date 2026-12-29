@@ -2,11 +2,10 @@
 
 import json
 import logging
-import re
-import subprocess
 import sys
-from datetime import timedelta
-from pathlib import Path
+import threading
+import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import ACTOR, World
@@ -24,7 +23,6 @@ from horizon.models import NotificationOutbox, Reservation
 from horizon.release import prepare_database
 from horizon.worker import Worker, worker_is_late
 
-ROOT = Path(__file__).parent.parent
 PASSWORD = "synthetic-app-password-0123456789"  # noqa: S105
 OTHER_PASSWORD = "synthetic-new-password-0123456789"  # noqa: S105
 
@@ -131,22 +129,51 @@ def test_json_logs_have_a_severity_and_no_row_data(db):
     assert name not in line
 
 
-def test_released_resources_exist_in_the_hosting_setup():
-    """The release job names Google Cloud resources that Terraform must create."""
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
-    setup = (ROOT / "hosting/main.tf").read_text()
-    names = set(re.findall(r"gcloud run [\w-]+ (?:update|execute) (horizon-[\w-]+)", workflow))
-    assert len(names) == 4
-    for name in names:
-        assert name in setup
+def test_one_server_does_the_background_work_too(db, database_url, world):
+    world.reserve()
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    with world.session() as s, s.begin():
+        s.query(Reservation).filter_by(run_id=world.run_id).update(
+            {"expires_at": past, "held_until": past}
+        )
+    settings = Settings(environment="test", database_url=database_url, run_worker=True)
+    gyg = GygSettings(username="synthetic-user", password="synthetic-password-0123456789")
+    with TestClient(create_app(settings, gyg)):
+        for _ in range(100):
+            with world.session() as s:
+                hold = s.query(Reservation).filter_by(run_id=world.run_id).one()
+                if hold.status == "expired":
+                    break
+            time.sleep(0.05)
+    assert hold.status == "expired"
+    assert "horizon-worker" not in [thread.name for thread in threading.enumerate()]
 
 
-def test_hosting_settings_are_never_committed():
-    tracked = subprocess.run(
-        ["git", "ls-files", "hosting"],  # noqa: S607
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-    assert not [name for name in tracked if name.endswith((".tfvars", ".tfstate"))]
+def test_wrong_notify_address_stops_the_server_from_starting(database_url, monkeypatch):
+    monkeypatch.setenv("HORIZON_GYG_NOTIFY_URL", "https://supplier-api.getyourguide.com")
+    monkeypatch.setenv("HORIZON_GYG_NOTIFY_USERNAME", "u")
+    monkeypatch.setenv("HORIZON_GYG_NOTIFY_PASSWORD", "p")
+    settings = Settings(environment="test", database_url=database_url, run_worker=True)
+    gyg = GygSettings(username="synthetic-user", password="synthetic-password-0123456789")
+    with pytest.raises(ValueError, match="must not notify"):
+        create_app(settings, gyg)
+
+
+@pytest.mark.parametrize("scheme", ["postgres", "postgresql", "postgresql+psycopg"])
+def test_database_address_works_as_providers_show_it(scheme):
+    settings = Settings(environment="test", database_url=f"{scheme}://u:p%40@h:5432/d\n")
+    assert settings.database_url.get_secret_value() == "postgresql+psycopg://u:p%40@h:5432/d"
+
+
+def test_supabase_web_api_cannot_reach_our_tables(db):
+    with db.begin() as connection:
+        connection.execute(
+            text("DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN END $$")
+        )
+        connection.execute(text("GRANT ALL ON ALL TABLES IN SCHEMA public TO anon"))
+    allowed = text("SELECT has_table_privilege('anon', 'bookings', 'SELECT')")
+    with db.connect() as connection:
+        assert connection.scalar(allowed) is True
+    prepare_database(db, Environment.TEST, None)
+    with db.connect() as connection:
+        assert connection.scalar(allowed) is False

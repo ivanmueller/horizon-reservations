@@ -1,0 +1,28 @@
+# The sandbox: one small server in Toronto. GitHub deploys it with scripts/deploy_sandbox.sh.
+primary_region = "yyz"
+
+[env]
+HORIZON_ENVIRONMENT = "sandbox"
+HORIZON_RUN_WORKER = "true"
+HORIZON_GYG_USERNAME = "gyg-horizon-sandbox"
+
+[deploy]
+# Updates the database first. If it fails, the old version keeps running.
+release_command = "sh release.sh"
+
+[http_service]
+internal_port = 8080
+force_https = true
+auto_stop_machines = "off"
+min_machines_running = 1
+
+[[http_service.checks]]
+method = "GET"
+path = "/health"
+interval = "30s"
+timeout = "5s"
+grace_period = "20s"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "512mb"

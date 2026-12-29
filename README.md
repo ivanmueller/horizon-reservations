@@ -4,7 +4,7 @@ Reservation and operations system for Horizon Tours. See
 [architecture, plan and decisions](docs/architecture-and-plan.md).
 
 Built so far: the reservation engine, all six GetYourGuide functions, the background
-worker, staff commands and the hosting setup (not created yet). Certification comes next.
+worker, staff commands and the sandbox setup. Certification comes next.
 
 ## Development
 
@@ -70,7 +70,7 @@ Every answer is HTTP 200 with either `data` or `errorCode`. Each request is reco
 ## Daily use
 
 See the [runbook](docs/runbook.md) for staff commands, the worker and troubleshooting, and
-[hosting](docs/hosting.md) for setup, releases and costs.
+[hosting](docs/hosting.md) for putting the sandbox online.
 
 ## GetYourGuide models
 

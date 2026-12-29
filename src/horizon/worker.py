@@ -8,11 +8,13 @@ import threading
 from collections.abc import Callable
 from datetime import timedelta
 
+import httpx
 from sqlalchemy import Engine, exists, select, text
 from sqlalchemy.orm import Session
 
 from horizon.channels.gyg.notifier import Notifier
-from horizon.clock import Clock
+from horizon.clock import Clock, system_clock
+from horizon.config import GygNotifySettings, Settings
 from horizon.engine.inventory import expire_holds, runs_with_overdue_holds
 from horizon.models import NotificationOutbox, Reservation
 from horizon.retention import anonymise_old_bookings, delete_old_api_log
@@ -100,3 +102,19 @@ class Worker:
             anonymised = anonymise_old_bookings(session, self._clock)
         if deleted or anonymised:
             logger.info("Deleted %d log rows, anonymised %d bookings", deleted, anonymised)
+
+
+def prepare_worker(settings: Settings, engine: Engine) -> Callable[[threading.Event], None]:
+    """Check the settings now, and give the function that works until told to stop."""
+    notify = GygNotifySettings()
+    notify.check_allowed(settings.environment)
+
+    def work(stop: threading.Event) -> None:
+        if notify.url and notify.username and notify.password:
+            auth = (notify.username, notify.password.get_secret_value())
+            with httpx.Client(base_url=notify.url, auth=auth, timeout=15) as client:
+                Worker(engine, system_clock, Notifier(engine, client, system_clock)).run(stop)
+        else:
+            Worker(engine, system_clock, None).run(stop)
+
+    return work

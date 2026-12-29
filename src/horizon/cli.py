@@ -11,17 +11,15 @@ from datetime import date, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import httpx
 from pydantic import ValidationError
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from horizon import audit, setup_file
 from horizon.audit import Actor
-from horizon.channels.gyg.notifier import Notifier
 from horizon.clock import system_clock
-from horizon.config import GygNotifySettings, Settings, get_settings
+from horizon.config import Settings, get_settings
 from horizon.db import check_environment, label_database, make_engine, make_web_engine
 from horizon.engine import inventory
 from horizon.engine.errors import EngineError, InvalidRequest, ProductNotFound
@@ -37,7 +35,7 @@ from horizon.models import (
     VehicleRun,
 )
 from horizon.release import ReleaseSettings, prepare_database
-from horizon.worker import Worker
+from horizon.worker import prepare_worker
 
 Command = Callable[[Session, argparse.Namespace], str]
 
@@ -314,18 +312,12 @@ def _run_worker(settings: Settings) -> None:
         use_json_logs()
     else:
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    notify = GygNotifySettings()
-    notify.check_allowed(settings.environment)
-    engine: Engine = make_web_engine(settings.database_url.get_secret_value())
+    engine = make_web_engine(settings.database_url.get_secret_value())
+    work = prepare_worker(settings, engine)
     stop = threading.Event()
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: stop.set())
-    if notify.url and notify.username and notify.password:
-        auth = (notify.username, notify.password.get_secret_value())
-        with httpx.Client(base_url=notify.url, auth=auth, timeout=15) as client:
-            Worker(engine, system_clock, Notifier(engine, client, system_clock)).run(stop)
-    else:
-        Worker(engine, system_clock, None).run(stop)
+    work(stop)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -339,8 +331,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "prepare-database":
-        password = ReleaseSettings().app_database_password  # type: ignore[call-arg]
-        prepare_database(engine, settings.environment, password.get_secret_value())
+        password = ReleaseSettings().app_database_password
+        prepare_database(
+            engine, settings.environment, password.get_secret_value() if password else None
+        )
         print(f"The {settings.environment.value} database is ready.")
         return 0
 

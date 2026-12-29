@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Creates or updates the sandbox on Fly.io, then checks that it answers. Run by GitHub.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for name in FLY_API_TOKEN DATABASE_URL GYG_PASSWORD; do
+  if [[ -z "${!name:-}" ]]; then
+    echo "::notice::Sandbox not deployed: the secret for $name is not set. See docs/hosting.md."
+    exit 0
+  fi
+done
+if [[ "$DATABASE_URL" == *"["* ]]; then
+  echo "::error::SANDBOX_DATABASE_URL still contains [YOUR-PASSWORD]. Put the password in its place."
+  exit 1
+fi
+if (( ${#GYG_PASSWORD} < 24 )); then
+  echo "::error::SANDBOX_GYG_PASSWORD needs at least 24 characters."
+  exit 1
+fi
+
+app="${APP_NAME:-horizon-tours-sandbox}"
+if ! flyctl status --app "$app" >/dev/null 2>&1; then
+  flyctl apps create "$app" --org personal
+  # A shared address is free; a dedicated one is not.
+  flyctl ips allocate-v4 --shared --app "$app"
+  flyctl ips allocate-v6 --app "$app"
+fi
+
+{
+  printf 'HORIZON_DATABASE_URL="%s"\n' "$DATABASE_URL"
+  printf 'HORIZON_GYG_PASSWORD="%s"\n' "$GYG_PASSWORD"
+  if [[ -n "${NOTIFY_URL:-}" ]]; then
+    printf 'HORIZON_GYG_NOTIFY_URL="%s"\n' "$NOTIFY_URL"
+    printf 'HORIZON_GYG_NOTIFY_USERNAME="%s"\n' "$NOTIFY_USERNAME"
+    printf 'HORIZON_GYG_NOTIFY_PASSWORD="%s"\n' "$NOTIFY_PASSWORD"
+  fi
+} | flyctl secrets import --stage --app "$app"
+
+# One server only: no spare, to stay within the free allowance.
+flyctl deploy --remote-only --ha=false --yes --app "$app"
+
+url="https://$app.fly.dev"
+from=$(date -u -d '+7 days' +%FT00:00:00Z)
+to=$(date -u -d '+8 days' +%FT00:00:00Z)
+answer=$(curl -sS --fail --retry 10 --retry-delay 3 --retry-all-errors --max-time 10 \
+  --user "gyg-horizon-sandbox:$GYG_PASSWORD" --get "$url/1/get-availabilities/" \
+  --data-urlencode "productId=HT-TEST-LAKE" \
+  --data-urlencode "fromDateTime=$from" --data-urlencode "toDateTime=$to")
+if [[ "$answer" != *'"vacancies"'* ]]; then
+  echo "::error::The sandbox runs but gave an unexpected answer: ${answer:0:300}"
+  exit 1
+fi
+echo "::notice::The sandbox works. Address for GetYourGuide: $url"
