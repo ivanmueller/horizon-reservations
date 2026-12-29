@@ -270,7 +270,7 @@ def test_p2_04_wrong_settings_never_show_the_password():
         {
             "username": "synthetic-user",
             "password": "x" * 30,
-            "previous_password": "previous-secret-0123456789",
+            "previous_password": "secret " * 5,
         },
     ):
         with pytest.raises(ValidationError) as caught:
