@@ -3,8 +3,8 @@
 Reservation and operations system for Horizon Tours. See
 [architecture, plan and decisions](docs/architecture-and-plan.md).
 
-Built so far: the reservation engine, and the GetYourGuide availability, reserve and
-cancel-reservation endpoints. Booking and notifications come next.
+Built so far: the reservation engine, and the five endpoints GetYourGuide calls.
+Availability notifications come next.
 
 ## Development
 
@@ -47,7 +47,8 @@ uv run uvicorn --factory horizon.app:create_app
 | `GET /1/get-availabilities/` | Built |
 | `POST /1/reserve/` | Built |
 | `POST /1/cancel-reservation/` | Built |
-| `POST /1/book/`, `POST /1/cancel-booking/` | Phase 3 |
+| `POST /1/book/` | Built |
+| `POST /1/cancel-booking/` | Built |
 | Notify availability | Phase 4 |
 
 Every answer is HTTP 200 with either `data` or `errorCode`. Each request is recorded in

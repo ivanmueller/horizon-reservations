@@ -7,6 +7,7 @@ any other status as a server failure.
 import json
 import logging
 import time
+import traceback
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -16,6 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from horizon.audit import Actor
@@ -66,8 +68,8 @@ class Gateway:
             body = self._translate(error, request_id)
         except ValidationError as error:
             body = from_validation(error).body
-        except Exception:
-            body = _unexpected(request_id)
+        except Exception as error:
+            body = _unexpected(error, request_id)
 
         if body.get("errorCode") != "RATE_LIMIT_EXCEEDED":
             duration_ms = round((time.monotonic() - started) * 1000)
@@ -83,8 +85,8 @@ class Gateway:
     def _translate(error: EngineError, request_id: str) -> dict[str, Any]:
         try:
             return from_engine(error).body
-        except KeyError:
-            return _unexpected(request_id)
+        except KeyError as missing:
+            return _unexpected(missing, request_id)
 
     def _log(
         self,
@@ -109,12 +111,29 @@ class Gateway:
                         duration_ms=duration_ms,
                     )
                 )
-        except Exception:
-            logger.exception("Could not log API exchange %s", request_id)
+        except Exception as error:
+            log_error("Could not log API exchange", request_id, error)
 
 
-def _unexpected(request_id: str) -> dict[str, Any]:
-    logger.exception("Unexpected error in request %s", request_id)
+def log_error(message: str, request_id: str, error: Exception) -> None:
+    if not isinstance(error, DBAPIError):
+        logger.error("%s, request %s", message, request_id, exc_info=error)
+        return
+    # PostgreSQL may quote the whole failing row, with customer details, in its error text.
+    # Log only its short message and where the error happened.
+    diagnostics = getattr(error.orig, "diag", None)
+    logger.error(
+        "%s, request %s: %s: %s\n%s",
+        message,
+        request_id,
+        type(error.orig).__name__,
+        getattr(diagnostics, "message_primary", None),
+        "".join(traceback.format_tb(error.__traceback__)),
+    )
+
+
+def _unexpected(error: Exception, request_id: str) -> dict[str, Any]:
+    log_error("Unexpected error", request_id, error)
     return GygError(
         "INTERNAL_SYSTEM_FAILURE", f"An unexpected error occurred. Reference: {request_id}"
     ).body

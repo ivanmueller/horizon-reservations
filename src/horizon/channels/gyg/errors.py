@@ -9,6 +9,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from horizon.engine.errors import (
+    BookingAlreadyCancelled,
+    BookingInPast,
+    BookingNotFound,
+    BookingRedeemed,
     CategoryNotAllowed,
     DepartureInPast,
     DepartureNotFound,
@@ -32,6 +36,10 @@ _CODES: dict[type[EngineError], str] = {
     PartySizeNotAllowed: "INVALID_PARTICIPANTS_CONFIGURATION",
     ReservationNotFound: "INVALID_RESERVATION",
     ReservationNotUsable: "INVALID_RESERVATION",
+    BookingNotFound: "INVALID_BOOKING",
+    BookingAlreadyCancelled: "BOOKING_ALREADY_CANCELED",
+    BookingInPast: "BOOKING_IN_PAST",
+    BookingRedeemed: "BOOKING_REDEEMED",
 }
 
 

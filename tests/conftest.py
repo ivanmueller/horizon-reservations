@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, time, timedelta
 import pytest
 from alembic import command
 from alembic.config import Config
+from gyg_client import Gyg
 from sqlalchemy import Engine, make_url, text
 from sqlalchemy.orm import Session
 
@@ -135,13 +136,15 @@ class World:
                 now=self.clock,
             )
 
-    def book(self, hold, ref="GYG1", party=None, channel="gyg", **kwargs):
+    def book(self, hold, ref="GYG1", party=None, channel="gyg", product="a", **kwargs):
         with self.session() as s, s.begin():
             booking = reservations.book(
                 s,
                 channel=self.channel(channel),
                 reservation_reference=hold.reference,
                 channel_reference=ref,
+                external_product_id=self.product(product),
+                starts_at=self.starts_at,
                 party=party or adults(2),
                 contact=Contact("Zoë", "山田"),
                 actor=ACTOR,
@@ -198,6 +201,13 @@ def adults(count: int, price: int | None = None) -> list[PartyItem]:
 @pytest.fixture
 def clock() -> FakeClock:
     return FakeClock()
+
+
+@pytest.fixture
+def gyg(world: "World", database_url: str):
+    client = Gyg(world, database_url)
+    yield client
+    client.engine.dispose()
 
 
 @pytest.fixture

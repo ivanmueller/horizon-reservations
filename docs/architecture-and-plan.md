@@ -1,6 +1,6 @@
 # Horizon Tours reservation system: architecture, plan and decisions
 
-Status: **approved 2026-12-28. Phases 0 to 2 are built; phase 3 is next.**
+Status: **approved 2026-12-28. Phases 0 to 3 are built; phase 4 is next.**
 Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and both OpenAPI specs, read 2026-12-28 UTC.
 
 1. [Decisions](#1-decisions)
@@ -98,7 +98,7 @@ The first row is a synthetic example.
 | Hold time | The reserve page says at least 1 hour; the spec says at least 15 minutes and recommends 60 | 60 minutes |
 | Bad category | The partner FAQ says `INVALID_CATEGORY`; the spec says `INVALID_TICKET_CATEGORY` | Follow the spec |
 | Unknown product on `book` | The overview allows `INVALID_PRODUCT` everywhere; the `book` spec omits it | `VALIDATION_FAILURE` |
-| `book` request | The schema requires `currency`, `retailPrice` and `comment`; three of GYG's own examples omit one or more | Accept requests without them |
+| `book` request | The schema requires `currency`, `retailPrice` and `comment`; three of GYG's own examples omit one or more | Accept requests without them, and ignore senseless prices |
 | Notification sandbox | The change log mentions one; the spec lists only production | Take the URL from the Integrator Portal and keep it in configuration |
 
 ---
@@ -195,6 +195,8 @@ The lock makes simultaneous requests for one bus queue up, while other buses are
 | Same `book` repeated for one reservation | Return the original confirmation, even after the hold expired |
 | Reserve and book again, same details, booking already confirmed | Return the original reservation, then the original booking. No extra seats used. |
 | `book` on an expired hold, never confirmed | `INVALID_RESERVATION`; GYG reserves again and retries |
+| Same `book` repeated with different contact, hotel, language or comment | Return the original confirmation and keep the newer details |
+| `book` for another product, time or party than was reserved | Refuse; the hold stays valid |
 | `book` after the cut-off but within the hold | Accept, as GYG requires |
 
 **Known limitation:** GYG's amendment flow holds the new seats before releasing the old ones. On a full bus, even a reduction from 3 to 2 passengers can fail with `NO_AVAILABILITY`.
@@ -208,11 +210,13 @@ The lock makes simultaneous requests for one bus queue up, while other buses are
 | `GET /1/get-availabilities/` | Every departure in the range, including those with 0 seats, plus cut-off. Empty list if none. Departures must exist 365 days ahead. | `INVALID_PRODUCT` |
 | `POST /1/reserve/` | Checks product, categories, party size and seats, then holds for 60 minutes | `INVALID_PRODUCT`, `INVALID_TICKET_CATEGORY`, `INVALID_PARTICIPANTS_CONFIGURATION`, `NO_AVAILABILITY` |
 | `POST /1/cancel-reservation/` | Releases the hold. Already cancelled or expired: success. Unknown or already booked: error. | `INVALID_RESERVATION` |
-| `POST /1/book/` | Turns the hold into a booking with one ticket per person. Never fails because of price. | `INVALID_RESERVATION`, `INVALID_TICKET_CATEGORY`, `INVALID_PARTICIPANTS_CONFIGURATION`, `NO_AVAILABILITY` |
+| `POST /1/book/` | Turns the hold into a booking with one ticket per person. Never fails because of price. | `INVALID_RESERVATION`, `INVALID_TICKET_CATEGORY`, `INVALID_PARTICIPANTS_CONFIGURATION` |
 | `POST /1/cancel-booking/` | Cancels and frees the seats | `INVALID_BOOKING`, `BOOKING_ALREADY_CANCELED`, `BOOKING_IN_PAST`, `BOOKING_REDEEMED` |
 | Notify availability (we call GYG) | See below | |
 
 \* Common: `AUTHORIZATION_FAILURE`, `VALIDATION_FAILURE`, `INTERNAL_SYSTEM_FAILURE`, `RATE_LIMIT_EXCEEDED`. Add-ons are out of scope, so `INVALID_ADDONS_CONFIGURATION` is returned only if add-ons are sent.
+
+`book` never returns `NO_AVAILABILITY`, although GYG allows it: a valid hold always has its seats, and an expired one is `INVALID_RESERVATION`, which makes GYG reserve again.
 
 `INVALID_PARTICIPANTS_CONFIGURATION` is used only for real party size limits, never for low seats, because GYG copies the limits we return into the product's settings.
 
@@ -261,7 +265,7 @@ We skip decreases caused by GYG on the *same* product. The change and its outbox
 
 Tests use real PostgreSQL, not a substitute, and a controllable clock.
 
-- **Contract:** every response is checked against GYG's spec, and GYG's examples are used as inputs. Every listed error code has a test.
+- **Contract:** every response is checked against GYG's spec, and GYG's examples are used as inputs. Every listed error code has a test, except `NO_AVAILABILITY` on `book` (see section 6).
 - **Concurrency:** many simultaneous requests for the last seats, including across products sharing a bus, never oversell. The same `book` sent simultaneously creates one booking.
 - **Flows:** lost confirmation and retry, re-reservation after expiry, amendment, cancellation at expiry.
 - **Time:** −06:00 in summer and winter, correct expiry format, cut-off boundaries, outdated timezone data blocks startup.

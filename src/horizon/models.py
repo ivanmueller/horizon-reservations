@@ -32,7 +32,8 @@ class Base(DeclarativeBase):
     type_annotation_map = {
         int: BigInteger,
         datetime: DateTime(timezone=True),
-        dict[str, Any]: JSONB,
+        dict[str, Any]: JSONB(none_as_null=True),
+        list[dict[str, Any]]: JSONB(none_as_null=True),
     }
 
 
@@ -248,6 +249,8 @@ class Booking(WithId, Base):
     pickup: Mapped[str | None]
     language: Mapped[str | None]
     comment: Mapped[str | None]
+    # Everyone the channel named, when it named more people than the contact.
+    travelers: Mapped[list[dict[str, Any]] | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     cancelled_at: Mapped[datetime | None]
 

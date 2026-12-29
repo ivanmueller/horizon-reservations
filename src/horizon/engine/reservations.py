@@ -7,8 +7,9 @@ import hashlib
 import secrets
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,6 +40,7 @@ from horizon.engine.inventory import (
 from horizon.models import (
     Booking,
     Channel,
+    ChannelProduct,
     Departure,
     Passenger,
     Product,
@@ -259,14 +261,67 @@ def cancel_reservation(
     session.flush()
 
 
+def _check_matches(
+    session: Session,
+    reservation: Reservation,
+    external_product_id: str,
+    starts_at: datetime,
+    counts: Counter[str],
+) -> None:
+    departure = reservation.departure
+    product_id = session.scalar(
+        select(ChannelProduct.product_id).where(
+            ChannelProduct.channel_id == reservation.channel_id,
+            ChannelProduct.external_id == external_product_id,
+        )
+    )
+    if product_id != departure.product_id:
+        raise InvalidRequest("The product does not match the reservation.")
+    if starts_at != departure.starts_at:
+        raise InvalidRequest("The date and time do not match the reservation.")
+    if counts != Counter({item.category: item.count for item in reservation.items}):
+        # Give the more specific reason if there is one.
+        _check_party(departure.product, counts)
+        raise InvalidRequest("The passengers do not match the reservation.")
+
+
+def _keep_latest_details(
+    session: Session, booking: Booking, details: dict[str, Any], actor: Actor, moment: datetime
+) -> None:
+    """A repeated booking may carry corrected details, such as a new hotel. Keep them."""
+    changed = [
+        name
+        for name, value in details.items()
+        if value not in (None, "") and value != getattr(booking, name)
+    ]
+    if not changed:
+        return
+    for name in changed:
+        setattr(booking, name, details[name])
+    audit.record(
+        session,
+        at=moment,
+        actor=actor,
+        action="booking.details_updated",
+        entity_type="booking",
+        entity_id=booking.id,
+        # Names of the fields only: their values are personal data.
+        after={"fields": changed},
+    )
+    session.flush()
+
+
 def book(
     session: Session,
     *,
     channel: str,
     reservation_reference: str,
     channel_reference: str,
+    external_product_id: str,
+    starts_at: datetime,
     party: Sequence[PartyItem],
     contact: Contact,
+    travelers: Sequence[Contact] = (),
     currency: str | None = None,
     pickup: str | None = None,
     language: str | None = None,
@@ -279,8 +334,17 @@ def book(
     reservation, moment = _lock_reservation(
         session, channel, reservation_reference, channel_reference, now
     )
-    if counts != Counter({item.category: item.count for item in reservation.items}):
-        raise InvalidRequest("The passengers do not match the reservation.")
+    _check_matches(session, reservation, external_product_id, starts_at, counts)
+    details = {
+        "contact_first_name": contact.first_name,
+        "contact_last_name": contact.last_name,
+        "contact_email": contact.email,
+        "contact_phone": contact.phone,
+        "pickup": pickup,
+        "language": language,
+        "comment": comment,
+        "travelers": [asdict(traveler) for traveler in travelers] or None,
+    }
 
     if reservation.status == "booked":
         existing = session.scalars(
@@ -288,6 +352,7 @@ def book(
         ).one()
         if existing.status != "confirmed":
             raise ReservationNotUsable("The booking for this reservation was cancelled.")
+        _keep_latest_details(session, existing, details, actor, moment)
         return existing
     if reservation.status != "held":
         raise ReservationNotUsable(f"The reservation is {reservation.status}.")
@@ -304,13 +369,7 @@ def book(
         fingerprint=reservation.fingerprint,
         status="confirmed",
         currency=currency,
-        contact_first_name=contact.first_name,
-        contact_last_name=contact.last_name,
-        contact_email=contact.email,
-        contact_phone=contact.phone,
-        pickup=pickup,
-        language=language,
-        comment=comment,
+        **details,
         passengers=[
             Passenger(
                 category=item.category,
