@@ -6,6 +6,7 @@ any other status as a server failure.
 
 import json
 import logging
+import re
 import time
 import traceback
 import uuid
@@ -39,6 +40,11 @@ _LOGGED_FIELDS = {
     "gygActivityReference", "reservationReference", "reservationExpiration", "bookingReference",
     "errorCode", "errorMessage", "ticketCategory", "participantsConfiguration", "min", "max",
 }  # fmt: skip
+
+# Never logged, but it helps to see that they were sent.
+_PERSONAL_FIELDS = {"travelers", "comment", "travelerHotel", "addonItems"}
+_CATEGORY_FIELDS = {"category", "ticketCategory"}
+_CATEGORY = re.compile(r"[A-Z][A-Z_]{0,29}")
 
 Handler = Callable[[Session, dict[str, Any], Actor], dict[str, Any]]
 
@@ -169,15 +175,22 @@ def _clean(value: Any) -> Any:
 
 def redact(value: Any) -> Any:
     if isinstance(value, dict):
-        return {
-            # A year of departures would swamp the log; the count is enough.
-            key: len(item)
-            if key == "availabilities"
-            else redact(item)
-            if key in _LOGGED_FIELDS
-            else "[hidden]"
-            for key, item in value.items()
-        }
+        kept: dict[str, Any] = {}
+        unknown = 0
+        for key, item in value.items():
+            if key == "availabilities":
+                kept[key] = len(item)  # A year of departures would swamp the log.
+            elif key in _CATEGORY_FIELDS and isinstance(item, str):
+                kept[key] = item if _CATEGORY.fullmatch(item) else "[hidden]"
+            elif key in _LOGGED_FIELDS:
+                kept[key] = redact(item)
+            elif key in _PERSONAL_FIELDS:
+                kept[key] = "[hidden]"
+            else:
+                unknown += 1  # Even the name of an unexpected field could be personal.
+        if unknown:
+            kept["[unknown fields]"] = unknown
+        return kept
     if isinstance(value, list):
         return [redact(item) for item in value[:20]]
     if isinstance(value, str):

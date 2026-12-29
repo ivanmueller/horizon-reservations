@@ -20,7 +20,9 @@ class Environment(StrEnum):
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="HORIZON_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="HORIZON_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
     # Neither has a default: a missing value must stop startup, not pick an environment.
     environment: Environment
@@ -41,7 +43,9 @@ class Settings(BaseSettings):
 class GygSettings(BaseSettings):
     """The username and password GetYourGuide uses to call us."""
 
-    model_config = SettingsConfigDict(env_prefix="HORIZON_GYG_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="HORIZON_GYG_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
     username: str = Field(min_length=8)
     password: SecretStr = Field(min_length=24)
@@ -69,7 +73,11 @@ class GygNotifySettings(BaseSettings):
     """How we call GetYourGuide. Without a URL, nothing is ever sent."""
 
     model_config = SettingsConfigDict(
-        env_prefix="HORIZON_GYG_NOTIFY_", env_file=".env", extra="ignore", env_ignore_empty=True
+        env_prefix="HORIZON_GYG_NOTIFY_",
+        env_file=".env",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
     )
 
     # Everything before /1/notify-availability-update, as shown in the Integrator Portal.

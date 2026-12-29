@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 import yaml
-from conftest import ACTOR, adults
+from conftest import ACTOR, adults, one_round
 from jsonschema import Draft4Validator
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
@@ -331,7 +331,7 @@ def test_worker_expires_holds_and_announces_them_in_one_round(world, notifier, f
     world.reserve()
     world.clear_queue()
     clock.advance(minutes=65)
-    assert Worker(world.db, clock, notifier).run_round()
+    assert one_round(Worker(world.db, clock, notifier))
     assert fake.vacancies() == [2, 2]
     with world.session() as s:
         assert s.scalar(
@@ -347,7 +347,7 @@ def test_one_failing_job_does_not_stop_the_others(world, notifier, fake, clock, 
 
     monkeypatch.setattr("horizon.worker.runs_with_overdue_holds", broken)
     block(world)
-    Worker(world.db, clock, notifier).run_round()
+    one_round(Worker(world.db, clock, notifier))
     assert fake.vacancies() == [0]
 
 
@@ -358,7 +358,8 @@ def test_second_worker_stands_by(world, clock):
     first._do_round = lambda: results.append(second.run_round())
     assert first.run_round() is True
     assert results == [False]
-    assert second.run_round() is True
+    first.close()
+    assert one_round(second) is True
 
 
 def test_retention(world, clock):
@@ -388,7 +389,7 @@ def test_retention(world, clock):
         s.flush()
         s.execute(update(Booking).where(Booking.id == recent.id).values(departure_id=later.id))
     clock.time = world.starts_at + timedelta(days=731)
-    Worker(world.db, clock, None).run_round()
+    one_round(Worker(world.db, clock, None))
     with world.session() as s:
         old, kept = s.get_one(Booking, booking.id), s.get_one(Booking, recent.id)
         assert (old.contact_first_name, old.comment, old.pickup) == ("", None, None)

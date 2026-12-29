@@ -20,6 +20,7 @@ from horizon.clock import Clock
 from horizon.engine import outbox
 from horizon.engine.catalogue import add_departure, assign_vehicle
 from horizon.engine.errors import InvalidRequest
+from horizon.engine.reservations import LONGEST_HOLD
 from horizon.localtime import EDMONTON, to_utc
 from horizon.models import (
     Channel,
@@ -65,7 +66,8 @@ class ProductEntry(Strict):
     timezone: str = EDMONTON
     min_party: int = Field(default=1, ge=1)
     max_party: int = Field(ge=1)
-    cutoff_minutes: int = Field(ge=0)
+    # A hold taken just before sales close must end before the vehicle leaves.
+    cutoff_minutes: int = Field(ge=LONGEST_HOLD // timedelta(minutes=1))
     high_demand: bool = False
     categories: list[CategoryEntry] = Field(min_length=1)
     channels: dict[str, Name]
@@ -263,13 +265,20 @@ class _Loader:
         run_ids = {existing[p.id, day, at] for p, at in stops if (p.id, day, at) in existing}
         if len(run_ids) > 1:
             raise InvalidRequest(f"{entry.name} on {day}: departures are on different vehicles.")
+        ends = max(starts) + timedelta(minutes=entry.duration_minutes)
         if run_ids:
             run = self._session.get_one(VehicleRun, run_ids.pop())
+            if min(starts) < run.starts_at or ends > run.ends_at:
+                # The vehicle may be on another run then, selling its seats twice.
+                raise InvalidRequest(
+                    f"{entry.name} on {day}: the new departure does not fit in the time the "
+                    "vehicle is scheduled for. Put it in a schedule of its own."
+                )
         else:
             run = VehicleRun(
                 name=f"{entry.name} {day}",
                 starts_at=min(starts),
-                ends_at=max(starts) + timedelta(minutes=entry.duration_minutes),
+                ends_at=ends,
                 seats_sellable=entry.seats,
             )
             self._session.add(run)

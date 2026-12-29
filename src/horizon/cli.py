@@ -26,6 +26,7 @@ from horizon.engine.errors import EngineError, InvalidRequest, ProductNotFound
 from horizon.localtime import InvalidLocalTime, check_timezone_data, to_utc
 from horizon.logs import use_json_logs
 from horizon.models import (
+    AuditEvent,
     Booking,
     Channel,
     ChannelProduct,
@@ -194,7 +195,11 @@ def _notifications(session: Session, args: argparse.Namespace) -> str:
     channel = session.scalar(select(Channel).where(Channel.code == args.channel))
     if channel is None:
         raise InvalidRequest(f"Unknown channel {args.channel!r}.")
-    if args.action in ("on", "off"):
+    switched = select(AuditEvent.id).where(
+        AuditEvent.action == "channel.notifications_changed", AuditEvent.entity_id == channel.id
+    )
+    decided = args.first_time and session.scalar(switched.limit(1)) is not None
+    if args.action in ("on", "off") and not decided:
         wanted = args.action == "on"
         audit.record(
             session,
@@ -294,6 +299,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     notify.add_argument("channel")
     notify.add_argument("action", choices=["status", "on", "off", "retry"])
+    notify.add_argument(
+        "--first-time", action="store_true", help="do nothing if it was ever switched before"
+    )
     notify.set_defaults(run=_notifications)
 
     commands.add_parser("worker", help="run the background worker")

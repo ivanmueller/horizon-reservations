@@ -53,6 +53,7 @@ from horizon.models import (
 HOLD = timedelta(minutes=60)
 # Extra time, not advertised, for a customer who pays in the last seconds.
 GRACE = timedelta(minutes=5)
+LONGEST_HOLD = HOLD + GRACE
 
 # No 0/O or 1/I/L, which are easily confused when read aloud.
 _ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -171,6 +172,9 @@ def reserve(
         )
         if active is not None:
             if active.expires_at <= moment:
+                if seats_for_sale(listing, departure, run, 0, moment) == 0:
+                    # Sales have closed: a new hour could run past the departure.
+                    raise NotEnoughSeats(requested=counts.total(), available=0)
                 active.expires_at = moment + HOLD
                 active.held_until = active.expires_at + GRACE
             return Hold(reference=active.reference, expires_at=active.expires_at)
@@ -297,6 +301,8 @@ def _keep_latest_details(
     session: Session, booking: Booking, details: dict[str, Any], actor: Actor, moment: datetime
 ) -> None:
     """A repeated booking may carry corrected details, such as a new hotel. Keep them."""
+    if booking.anonymised_at:
+        return
     changed = [
         name
         for name, value in details.items()

@@ -5,6 +5,7 @@
 !alembic.ini
 !migrations
 !setup
+!certs
 !scripts/release.sh
 !src
 **/__pycache__

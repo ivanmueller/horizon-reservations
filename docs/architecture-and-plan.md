@@ -315,6 +315,8 @@ For supplier-api@getyourguide.com. Nothing has been sent.
 3. After a hold expires, is success the right response to `cancel-reservation`, or do you expect `INVALID_RESERVATION`?
 4. Can the final live test use a new, unpublished option instead of one already on sale?
 5. Does a single-supplier system that sells only fixed-time, individually priced products need any group or time-period tests?
+6. After an amendment, could a delayed or manual retry for the *original* details still arrive? If we answer `INVALID_RESERVATION`, you may reserve and book it again, leaving the customer with two bookings. How can we recognise such a retry?
+7. If the same `book` request arrives twice with different contact or pickup details, is the last one to arrive always the newest?
 
 ### Sources
 

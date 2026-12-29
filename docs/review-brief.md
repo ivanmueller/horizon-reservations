@@ -2,6 +2,8 @@
 
 Written 2026-12-29 for an independent review. It describes commit `c4dceb8` on branch `claude/cool-wright-t3dmog`. Where this brief and the code disagree, trust the code and report it.
 
+**Reviewed the same day.** Several points below have changed since: see the [response to the review](review-response.md).
+
 ## 1. Goal
 
 Horizon Tours runs tours and shuttles in the Canadian Rockies. It wants its own reservation system. The first objective is GetYourGuide's (GYG) **single-supplier API integration and certification**. Viator and direct website sales come later.
@@ -72,7 +74,7 @@ US dollars a month, before tax. Prices were read on the providers' pages on 2026
 | Stage | Setup | Cost |
 |---|---|---|
 | **1. Now: sandbox and GYG self-tests** | One 512 MB Fly.io server in Toronto (about $4), Supabase Free in Canada ($0) | **$0–5** |
-| **2. First real product** | Two Fly.io servers (about $8), Supabase Pro ($25, includes a 1 GB database), storage for our own hourly backups (allowance of $2) | **about $35** |
+| **2. First real product** | Two Fly.io servers (about $8), Supabase Pro ($25, includes a database server with 1 GB memory and 8 GB disk), storage for our own hourly backups (allowance of $2) | **about $35** |
 | **3. Only if needed** | Larger database (+$5); restore to any moment (+$100); a provider with a database uptime guarantee | **decide from real use** |
 
 **Suggestion:** pay for stage 1 only. Move to stage 2 just before production certification, because GYG also tests production. Buy nothing from stage 3 yet.
@@ -80,6 +82,7 @@ US dollars a month, before tax. Prices were read on the providers' pages on 2026
 - Fly.io's $5 monthly allowance needs a card and applies only to personal accounts. A company account pays the $4.
 - Stage 2 is cheaper than an earlier $45 estimate because the worker now runs inside the web server and the database starts one size smaller.
 - An earlier Google Cloud design was dropped at about $85 for the sandbox and $190 for production. It is still in git at `3f77e03`.
+- Keeping the sandbox online next to production adds about $4.
 - Not included: domain name, GYG's commission, paid support, and GitHub charges if a private repository exceeds its free build minutes.
 
 ## 5. Known gaps and risks

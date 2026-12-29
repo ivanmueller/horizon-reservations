@@ -135,7 +135,7 @@ def small_file(n, **changes):
         code = "FILE-{n}"
         name = "File product"
         max_party = 8
-        cutoff_minutes = 60
+        cutoff_minutes = 90
         categories = [{{ code = "ADULT", min_age = 13 }}]
         channels = {{ file-{n} = "{values["external"]}" }}
         [[schedules]]

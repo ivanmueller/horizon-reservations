@@ -25,8 +25,9 @@ def make_web_engine(url: str) -> Engine:
         pool_pre_ping=True,
         # Keep customer details out of error messages.
         hide_parameters=True,
-        pool_size=10,
-        max_overflow=10,
+        # Two servers, both being replaced, must fit in a small database's 60 connections.
+        pool_size=5,
+        max_overflow=5,
         pool_timeout=3,
         connect_args={
             "connect_timeout": 3,
@@ -43,6 +44,27 @@ def label_database(engine: Engine, environment: Environment) -> None:
             {"name": environment.value},
         )
     check_environment(engine, environment)
+
+
+def check_before_migrating(engine: Engine, expected: Environment) -> None:
+    """Refuse a database of another environment, or one that is not ours, before any change."""
+    with engine.connect() as connection:
+        tables = set(
+            connection.scalars(
+                text("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")
+            )
+        )
+        if "database_environment" in tables:
+            name = connection.scalar(text("SELECT name FROM database_environment"))
+        elif tables:
+            raise EnvironmentMismatch("The database already holds the tables of something else.")
+        else:
+            name = None
+    # No name yet: a new database, or one whose first setup was interrupted.
+    if name not in (None, expected.value):
+        raise EnvironmentMismatch(
+            f"Refusing to change a database labelled {name!r}: this is {expected.value!r}."
+        )
 
 
 def check_environment(engine: Engine, expected: Environment) -> None:

@@ -10,18 +10,19 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import ACTOR, World
 from fastapi.testclient import TestClient
-from sqlalchemy import make_url, text
+from sqlalchemy import make_url, select, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from sqlalchemy.orm import Session
 
 from horizon.app import create_app
+from horizon.cli import main
 from horizon.config import Environment, GygSettings, Settings
 from horizon.db import make_engine
 from horizon.engine import inventory
 from horizon.logs import JsonFormatter
-from horizon.models import NotificationOutbox, Reservation
+from horizon.models import Channel, NotificationOutbox, Reservation
 from horizon.release import prepare_database
-from horizon.worker import Worker, worker_is_late
+from horizon.worker import Worker, worker_problem
 
 PASSWORD = "synthetic-app-password-0123456789"  # noqa: S105
 OTHER_PASSWORD = "synthetic-new-password-0123456789"  # noqa: S105
@@ -78,15 +79,18 @@ def test_application_account_cannot_change_schema_or_history(limited, statement)
             connection.execute(text(statement))
 
 
-def test_late_worker_is_noticed(world, clock):
+def test_late_worker_is_noticed(world, clock, request):
     def late():
         with Session(world.db) as s:
-            return worker_is_late(s, clock)
+            return worker_problem(s, clock) == "late"
 
     # Other tests leave work behind, so look only at what this one adds.
     with world.session() as s, s.begin():
         s.query(NotificationOutbox).delete()
         s.query(Reservation).filter_by(status="held").update({"status": "expired"})
+    active = Worker(world.db, clock, None)
+    assert active._is_active()
+    request.addfinalizer(active.close)
     world.reserve()
     clock.advance(minutes=65 + 29)
     assert not late()
@@ -106,8 +110,8 @@ def test_worker_health_endpoint(db, database_url, monkeypatch):
     settings = Settings(environment="test", database_url=database_url)
     gyg = GygSettings(username="synthetic-user", password="synthetic-password-0123456789")
     with TestClient(create_app(settings, gyg)) as client:
-        for late, status in ((True, 503), (False, 200)):
-            monkeypatch.setattr("horizon.app.worker_is_late", lambda *_, late=late: late)
+        for problem, status in (("late", 503), (None, 200)):
+            monkeypatch.setattr("horizon.app.worker_problem", lambda *_, p=problem: p)
             assert client.get("/health/worker").status_code == status
 
 
@@ -177,3 +181,16 @@ def test_supabase_web_api_cannot_reach_our_tables(db):
     prepare_database(db, Environment.TEST, None)
     with db.connect() as connection:
         assert connection.scalar(allowed) is False
+
+
+def test_first_time_switch_respects_a_later_decision(world):
+    def switch(*args):
+        assert main(["notifications", world.channel("gyg"), *args, "--by", "x"]) == 0
+        with world.session() as s:
+            query = select(Channel).where(Channel.code == world.channel("gyg"))
+            return s.scalars(query).one().notify_availability
+
+    assert switch("on", "--first-time") is True
+    assert switch("off") is False
+    assert switch("on", "--first-time") is False
+    assert switch("on") is True

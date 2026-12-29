@@ -47,10 +47,14 @@ jobs:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
       DATABASE_URL: ${{ secrets.SANDBOX_DATABASE_URL }}
       GYG_PASSWORD: ${{ secrets.SANDBOX_GYG_PASSWORD }}
+      GYG_PREVIOUS_PASSWORD: ${{ secrets.SANDBOX_GYG_PREVIOUS_PASSWORD }}
+      # Optional, if the usual name is taken or a company account is used.
+      APP_NAME: ${{ vars.SANDBOX_APP_NAME }}
+      FLY_ORG: ${{ vars.SANDBOX_FLY_ORG }}
       NOTIFY_URL: ${{ secrets.SANDBOX_NOTIFY_URL }}
       NOTIFY_USERNAME: ${{ secrets.SANDBOX_NOTIFY_USERNAME }}
       NOTIFY_PASSWORD: ${{ secrets.SANDBOX_NOTIFY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
       - run: ./scripts/deploy_sandbox.sh

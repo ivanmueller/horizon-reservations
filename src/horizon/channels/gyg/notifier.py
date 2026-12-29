@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from horizon.channels.gyg.routes import CHANNEL, MAX_VACANCIES, local_time
 from horizon.clock import Clock
-from horizon.engine.inventory import committed_seats, seats_for_sale
+from horizon.engine.inventory import seats_for_sale, taken_seats
 from horizon.models import (
     ApiExchange,
     Channel,
@@ -80,7 +80,9 @@ class Notifier:
         with Session(self._engine) as session, session.begin():
             self._drop_departed(session, moment)
             due = (
-                select(NotificationOutbox, ChannelProduct, Departure, VehicleRun)
+                select(
+                    NotificationOutbox, ChannelProduct, Departure, VehicleRun, taken_seats(moment)
+                )
                 .join(Departure, Departure.id == NotificationOutbox.departure_id)
                 .join(VehicleRun, VehicleRun.id == Departure.run_id)
                 .join(Channel, Channel.id == NotificationOutbox.channel_id)
@@ -92,6 +94,8 @@ class Notifier:
                 .options(joinedload(ChannelProduct.product))
                 .where(
                     Channel.code == self._channel,
+                    # Switched off: whatever is waiting stays in the queue.
+                    Channel.notify_availability,
                     NotificationOutbox.failed_at.is_(None),
                     NotificationOutbox.next_attempt_at <= moment,
                 )
@@ -107,7 +111,6 @@ class Notifier:
                 .order_by(Departure.starts_at)
                 .limit(SLOTS_PER_REQUEST)
             ).all()
-            committed = committed_seats(session, (run.id for *_, run in rows), moment)
             return Message(
                 product=listing.external_id,
                 rows=[(row.id, row.version) for row, *_ in rows],
@@ -116,12 +119,12 @@ class Notifier:
                         "dateTime": local_time(departure.starts_at, listing.product.timezone),
                         "productId": listing.external_id,
                         "vacancies": min(
-                            seats_for_sale(listing, departure, run, committed[run.id], moment),
+                            seats_for_sale(listing, departure, run, int(taken), moment),
                             MAX_VACANCIES,
                         ),
                         "cutoffSeconds": listing.product.cutoff_seconds,
                     }
-                    for _, _, departure, run in rows
+                    for _, _, departure, run, taken in rows
                 ],
             )
 
@@ -163,7 +166,9 @@ class Notifier:
         duration_ms: int,
     ) -> None:
         moment = self._clock()
-        accepted = 200 <= status < 300 and "errorCode" not in answer
+        # Exactly what the spec promises. A maintenance page or an empty answer is not proof
+        # that GetYourGuide has the update.
+        accepted = status == 202 and isinstance(answer.get("data"), dict)
         code = None if accepted else str(answer.get("errorCode") or f"HTTP_{status}")[:100]
         # Repeating these cannot help. INVALID_PRODUCT means the option is not connected or
         # not active at GetYourGuide.

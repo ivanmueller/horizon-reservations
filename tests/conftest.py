@@ -230,6 +230,14 @@ class World:
             return found.seats
 
 
+def one_round(worker) -> bool:
+    """Run a worker once and let go of its lock, which other tests need."""
+    try:
+        return worker.run_round()
+    finally:
+        worker.close()
+
+
 def adults(count: int, price: int | None = None) -> list[PartyItem]:
     return [PartyItem("ADULT", count, price)]
 

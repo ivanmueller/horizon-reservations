@@ -7,6 +7,7 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY alembic.ini ./
 COPY migrations migrations
 COPY setup setup
+COPY certs certs
 COPY scripts/release.sh ./
 COPY src src
 RUN uv sync --locked --no-dev --no-editable

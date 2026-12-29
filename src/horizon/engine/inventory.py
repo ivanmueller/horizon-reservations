@@ -9,8 +9,9 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from horizon import audit
@@ -162,23 +163,30 @@ def _seats_by_listing(
     }
 
 
+def taken_seats(moment: datetime) -> ColumnElement[Any]:
+    """The seats taken on a run, as a column for a query on `VehicleRun`.
+
+    Bookings and holds must be counted in one statement. With two, a hold that becomes a
+    booking in between would be missed by both, and its seats would look free.
+    """
+    booked = select(func.coalesce(func.sum(Booking.seats), 0)).where(
+        Booking.run_id == VehicleRun.id, Booking.status == "confirmed"
+    )
+    held = select(func.coalesce(func.sum(Reservation.seats), 0)).where(
+        Reservation.run_id == VehicleRun.id,
+        Reservation.status == "held",
+        Reservation.held_until > moment,
+    )
+    return (
+        booked.correlate(VehicleRun).scalar_subquery()
+        + held.correlate(VehicleRun).scalar_subquery()
+    )
+
+
 def committed_seats(session: Session, run_ids: Iterable[int], moment: datetime) -> dict[int, int]:
     """Seats taken per run by confirmed bookings and by holds that are still active."""
-    ids = set(run_ids)
-    taken = dict.fromkeys(ids, 0)
-    for query in (
-        select(Booking.run_id, func.sum(Booking.seats)).where(
-            Booking.run_id.in_(ids), Booking.status == "confirmed"
-        ),
-        select(Reservation.run_id, func.sum(Reservation.seats)).where(
-            Reservation.run_id.in_(ids),
-            Reservation.status == "held",
-            Reservation.held_until > moment,
-        ),
-    ):
-        for run_id, seats in session.execute(query.group_by(query.selected_columns[0])):
-            taken[run_id] += int(seats)
-    return taken
+    query = select(VehicleRun.id, taken_seats(moment)).where(VehicleRun.id.in_(set(run_ids)))
+    return {run_id: int(taken) for run_id, taken in session.execute(query)}
 
 
 def seats_for_sale(
@@ -199,8 +207,9 @@ def availability(
     if end < start:
         raise InvalidRequest("The end of the range is before its start.")
     listing = find_channel_product(session, channel, external_id)
+    moment = now()
     rows = session.execute(
-        select(Departure, VehicleRun)
+        select(Departure, VehicleRun, taken_seats(moment))
         .join(VehicleRun, VehicleRun.id == Departure.run_id)
         .where(
             Departure.product_id == listing.product_id,
@@ -208,16 +217,14 @@ def availability(
         )
         .order_by(Departure.starts_at)
     ).all()
-    moment = now()
-    committed = committed_seats(session, (run.id for _, run in rows), moment)
     return [
         DepartureAvailability(
             starts_at=departure.starts_at,
             timezone=listing.product.timezone,
-            seats=seats_for_sale(listing, departure, run, committed[run.id], moment),
+            seats=seats_for_sale(listing, departure, run, int(taken), moment),
             cutoff_seconds=listing.product.cutoff_seconds,
         )
-        for departure, run in rows
+        for departure, run, taken in rows
     ]
 
 

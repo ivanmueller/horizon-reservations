@@ -26,13 +26,15 @@ Edit a setup file (example: `setup/synthetic.toml`), then:
 uv run horizon load setup/synthetic.toml --by dana
 ```
 
+- `cutoff_minutes` must be at least 65, so that no hold outlasts the departure.
+- A departure added to an existing trip must fit in the time its vehicle is scheduled for. Otherwise give it a schedule of its own.
 - Loading twice is safe. It adds what is missing and never changes existing departures or their seats.
 - Without `last_day`, departures are created 365 days ahead, the range GYG asks for. **Load the file again at least monthly** to keep that range full.
 - Keep files with real products out of the sandbox.
 
 ## The worker
 
-The worker must always be running, one per environment. In the sandbox it runs inside the web server (`HORIZON_RUN_WORKER=true`); otherwise start `horizon worker`. A second one waits as a standby. Every 5 seconds it expires overdue holds and sends notifications; every hour it applies data retention.
+The worker must always be running, one per environment. In the sandbox it runs inside the web server (`HORIZON_RUN_WORKER=true`); otherwise start `horizon worker`. A second one waits as a standby. Every 5 seconds it expires overdue holds and sends notifications; every hour it applies data retention. `/health/worker` answers `stopped`, `late` or `notifications refused` when something is wrong.
 
 If it stops, no booking is lost and nothing is oversold. GYG just learns about changes later.
 
@@ -44,7 +46,7 @@ Two switches must both be on: the three `HORIZON_GYG_NOTIFY_...` settings, and:
 uv run horizon notifications getyourguide on --by dana
 ```
 
-Turning it on does not announce older changes; GYG picks those up when it next asks. `off` stops new messages from being queued, but ones already waiting are still sent.
+Turning it on does not announce older changes; GYG picks those up when it next asks. `off` stops everything at once. Messages already waiting stay in the queue and are sent, with the current seats, if you turn it on again.
 
 `horizon notifications getyourguide status --by dana` shows what is waiting:
 

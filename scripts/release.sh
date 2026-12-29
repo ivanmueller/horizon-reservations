@@ -6,5 +6,6 @@ horizon prepare-database
 # Synthetic data only. Also keeps departures a year ahead.
 horizon load setup/synthetic.toml --by release
 if [ -n "${HORIZON_GYG_NOTIFY_URL:-}" ]; then
-  horizon notifications getyourguide on --by release
+  # Only the first time, so that a later "off" by staff is respected.
+  horizon notifications getyourguide on --first-time --by release
 fi

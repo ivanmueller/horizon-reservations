@@ -20,7 +20,7 @@ fi
 
 app="${APP_NAME:-horizon-tours-sandbox}"
 if ! flyctl status --app "$app" >/dev/null 2>&1; then
-  flyctl apps create "$app" --org personal
+  flyctl apps create "$app" --org "${FLY_ORG:-personal}"
   # A shared address is free; a dedicated one is not.
   flyctl ips allocate-v4 --shared --app "$app"
   flyctl ips allocate-v6 --app "$app"
@@ -29,12 +29,32 @@ fi
 {
   printf 'HORIZON_DATABASE_URL="%s"\n' "$DATABASE_URL"
   printf 'HORIZON_GYG_PASSWORD="%s"\n' "$GYG_PASSWORD"
+  if [[ -n "${GYG_PREVIOUS_PASSWORD:-}" ]]; then
+    printf 'HORIZON_GYG_PREVIOUS_USERNAME="gyg-horizon-sandbox"\n'
+    printf 'HORIZON_GYG_PREVIOUS_PASSWORD="%s"\n' "$GYG_PREVIOUS_PASSWORD"
+  fi
   if [[ -n "${NOTIFY_URL:-}" ]]; then
     printf 'HORIZON_GYG_NOTIFY_URL="%s"\n' "$NOTIFY_URL"
     printf 'HORIZON_GYG_NOTIFY_USERNAME="%s"\n' "$NOTIFY_USERNAME"
     printf 'HORIZON_GYG_NOTIFY_PASSWORD="%s"\n' "$NOTIFY_PASSWORD"
   fi
 } | flyctl secrets import --stage --app "$app"
+
+# Removing a secret in GitHub must remove it from the server too.
+installed=$(flyctl secrets list --app "$app")
+remove() {
+  local names=()
+  for name in "$@"; do
+    if [[ "$installed" == *"$name"* ]]; then names+=("$name"); fi
+  done
+  if (( ${#names[@]} )); then flyctl secrets unset --stage --app "$app" "${names[@]}"; fi
+}
+if [[ -z "${NOTIFY_URL:-}" ]]; then
+  remove HORIZON_GYG_NOTIFY_URL HORIZON_GYG_NOTIFY_USERNAME HORIZON_GYG_NOTIFY_PASSWORD
+fi
+if [[ -z "${GYG_PREVIOUS_PASSWORD:-}" ]]; then
+  remove HORIZON_GYG_PREVIOUS_USERNAME HORIZON_GYG_PREVIOUS_PASSWORD
+fi
 
 # One server only: no spare, to stay within the free allowance.
 flyctl deploy --remote-only --ha=false --yes --app "$app"

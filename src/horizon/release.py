@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, text
 
 from horizon.config import Environment
-from horizon.db import label_database
+from horizon.db import check_before_migrating, label_database
 
 APP_ROLE = "horizon_app"
 SUPABASE_API_ROLES = ("anon", "authenticated", "service_role")
@@ -18,7 +18,9 @@ READ_ONLY_TABLES = ("alembic_version", "database_environment")
 
 
 class ReleaseSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="HORIZON_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="HORIZON_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
     # Set: the application gets its own limited account. Not set: it shares this one.
     app_database_password: SecretStr | None = Field(default=None, min_length=24)
@@ -28,6 +30,9 @@ def prepare_database(
     engine: Engine, environment: Environment, password: str | None, role: str = APP_ROLE
 ) -> None:
     """Update the schema, label the database and limit who can use it."""
+    check_before_migrating(engine, environment)
+    # Before and after: new tables are closed from the start, and so are older ones.
+    _close_public_access(engine)
     command.upgrade(Config(Path("alembic.ini")), "head")
     label_database(engine, environment)
     _close_public_access(engine)
@@ -44,6 +49,12 @@ def _close_public_access(engine: Engine) -> None:
         ).all():
             for kind in ("TABLES", "SEQUENCES", "FUNCTIONS"):
                 connection.execute(text(f"REVOKE ALL ON ALL {kind} IN SCHEMA public FROM {role}"))
+                connection.execute(
+                    text(
+                        "ALTER DEFAULT PRIVILEGES IN SCHEMA public"
+                        f" REVOKE ALL ON {kind} FROM {role}"
+                    )
+                )
 
 
 def _limit_application(engine: Engine, role: str, password: str) -> None:

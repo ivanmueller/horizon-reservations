@@ -12,7 +12,7 @@ from horizon.config import GygSettings, Settings, get_settings
 from horizon.db import check_environment, make_web_engine
 from horizon.localtime import check_timezone_data
 from horizon.logs import use_json_logs
-from horizon.worker import prepare_worker, worker_is_late
+from horizon.worker import prepare_worker, worker_problem
 
 
 def create_app(settings: Settings | None = None, gyg: GygSettings | None = None) -> FastAPI:
@@ -52,8 +52,8 @@ def create_app(settings: Settings | None = None, gyg: GygSettings | None = None)
     @app.get("/health/worker")
     def worker_health(response: Response) -> dict[str, str]:
         with Session(engine) as session:
-            late = worker_is_late(session, system_clock)
-        response.status_code = 503 if late else 200
-        return {"status": "late" if late else "ok"}
+            problem = worker_problem(session, system_clock)
+        response.status_code = 503 if problem else 200
+        return {"status": problem or "ok"}
 
     return app

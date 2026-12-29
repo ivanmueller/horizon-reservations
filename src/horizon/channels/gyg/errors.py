@@ -67,7 +67,7 @@ def from_validation(error: ValidationError) -> GygError:
             category = str(problem["input"])[:50]
             return GygError(
                 "INVALID_TICKET_CATEGORY",
-                f"Unknown ticket category {category}.",
+                "Unknown ticket category.",
                 ticketCategory=category,
             )
     # Field names and reasons only. The values may be personal data.
