@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+# Names of entries in Secret Manager, used in hosting/main.tf. They are not passwords.
+[allowlist]
+regexTarget = "secret"
+regexes = ['''^"gyg-(notify-)?password"$''']
