@@ -1,6 +1,6 @@
 # Horizon Tours reservation system: architecture, plan and decisions
 
-Status: **approved 2026-12-28. Phases 0 to 3 are built; phase 4 is next.**
+Status: **approved 2026-12-28. Phases 0 to 4 are built; phase 5 (sandbox hosting) is next.** See also the [runbook](runbook.md).
 Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and both OpenAPI specs, read 2026-12-28 UTC.
 
 1. [Decisions](#1-decisions)
@@ -119,7 +119,9 @@ src/horizon/
   channels/gyg/  routes, auth, error mapping, notification client
     generated/   read-only models generated from the GYG specs
   worker.py      expires holds, sends notifications, applies retention
-  cli.py         create departures, block a departure, find a booking
+  cli.py         staff commands: load departures, seats, block, find a booking
+  setup_file.py  reads products and schedules from a file
+  retention.py   deletes old logs, anonymises old bookings
   config.py, db.py, audit.py, clock.py
 openapi/         committed copies of the GYG specs
 migrations/  tests/  docs/
@@ -228,7 +230,7 @@ The lock makes simultaneous requests for one bus queue up, while other buses are
 | Seats go from 0 to more than 0 | Cancellation, expired hold, unblocked departure, added capacity |
 | Fewer than 7 seats, within 60 days | Only for products marked high demand; off by default |
 
-We skip decreases caused by GYG on the *same* product. The change and its outbox row are saved together, so none is lost. The worker reads current seats when sending, merges repeated changes, stays below 1,000 requests per 10 minutes and slows down on HTTP 429. It never sends scheduled full updates.
+New departures and paused products are announced as well. We skip decreases caused by GYG on the *same* product. The change and its outbox row are saved together, so none is lost. The worker reads current seats when sending, merges repeated changes, stays below 1,000 requests per 10 minutes and slows down on HTTP 429. It never sends scheduled full updates.
 
 **Response targets (95th percentile):** reserve 3 s, book 4 s, cancel-reservation 2 s, cancel-booking 4 s, availability 3 s for one day and 10 s for 30 or more days. We aim for under 1 s on all of them. No request waits on an outside service.
 

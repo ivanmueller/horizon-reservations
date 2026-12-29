@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,6 +45,44 @@ class GygSettings(BaseSettings):
         if self.previous_username and self.previous_password:
             pairs.append((self.previous_username, self.previous_password.get_secret_value()))
         return pairs
+
+
+GYG_PRODUCTION_HOST = "supplier-api.getyourguide.com"
+
+
+class GygNotifySettings(BaseSettings):
+    """How we call GetYourGuide. Without a URL, nothing is ever sent."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="HORIZON_GYG_NOTIFY_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
+
+    # Everything before /1/notify-availability-update, as shown in the Integrator Portal.
+    url: str | None = None
+    username: str | None = None
+    password: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _complete(self) -> "GygNotifySettings":
+        if len({self.url is None, self.username is None, self.password is None}) > 1:
+            raise ValueError("Set the notify url, username and password together, or none.")
+        return self
+
+    def check_allowed(self, environment: Environment) -> None:
+        """Only production may talk to GetYourGuide's production service."""
+        if self.url is None:
+            return
+        address = urlsplit(self.url)
+        if address.scheme != "https":
+            raise ValueError("The notify URL must use https.")
+        host = (address.hostname or "").rstrip(".").lower()
+        sandbox = "sandbox" in address.path.lower().split("/")
+        if (
+            host == GYG_PRODUCTION_HOST
+            and not sandbox
+            and environment is not Environment.PRODUCTION
+        ):
+            raise ValueError(f"{environment.value} must not notify GetYourGuide's production.")
 
 
 @lru_cache

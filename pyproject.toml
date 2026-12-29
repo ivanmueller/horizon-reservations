@@ -6,6 +6,7 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "alembic>=1.14",
     "fastapi>=0.115",
+    "httpx>=0.28",
     "psycopg[binary]>=3.2",
     "pydantic>=2.10",
     "pydantic-settings>=2.7",
@@ -21,7 +22,6 @@ horizon = "horizon.cli:main"
 [dependency-groups]
 dev = [
     "datamodel-code-generator>=0.26",
-    "httpx>=0.28",
     "jsonschema>=4.26.0",
     "mypy>=1.14",
     "pytest>=8.3",

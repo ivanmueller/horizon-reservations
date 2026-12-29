@@ -3,8 +3,8 @@
 Reservation and operations system for Horizon Tours. See
 [architecture, plan and decisions](docs/architecture-and-plan.md).
 
-Built so far: the reservation engine, and the five endpoints GetYourGuide calls.
-Availability notifications come next.
+Built so far: the reservation engine, all six GetYourGuide functions, the background
+worker and staff commands. Hosting and certification come next.
 
 ## Development
 
@@ -36,8 +36,20 @@ uv run alembic upgrade head
 uv run horizon label-database
 ```
 
+Add synthetic products and departures:
+
+```bash
+uv run horizon load setup/synthetic.toml --by me
+```
+
 ```bash
 uv run uvicorn --factory horizon.app:create_app
+```
+
+In a second terminal, the background worker:
+
+```bash
+uv run horizon worker
 ```
 
 ## GetYourGuide endpoints
@@ -49,21 +61,15 @@ uv run uvicorn --factory horizon.app:create_app
 | `POST /1/cancel-reservation/` | Built |
 | `POST /1/book/` | Built |
 | `POST /1/cancel-booking/` | Built |
-| Notify availability | Phase 4 |
+| Notify availability (we call GetYourGuide) | Built, off by default |
 
 Every answer is HTTP 200 with either `data` or `errorCode`. Each request is recorded in
 `api_exchanges` with personal data removed. An `INTERNAL_SYSTEM_FAILURE` message contains the
 `request_id` to look up there and in the application log.
 
-## Raising or lowering seats
+## Daily use
 
-The limit belongs to the vehicle, so every product sharing it changes. Dates and times are local.
-
-```bash
-uv run horizon seats HT-TEST-LAKE 2027-01-15 08:00 --lower 4 --by dana --reason "Seats given to another operator"
-```
-
-Use `--raise N`, `--lower N` or `--set N`.
+See the [runbook](docs/runbook.md) for staff commands, the worker and troubleshooting.
 
 ## GetYourGuide models
 

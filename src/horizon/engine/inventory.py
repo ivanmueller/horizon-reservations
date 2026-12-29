@@ -1,19 +1,22 @@
 """Seats: the single calculation of what can be sold, and changes to it.
 
-Anything that changes seats must first call `lock_run`. That makes requests for the same
-run wait for each other. A transaction must lock only one run, which rules out deadlocks.
+Anything that changes seats must do so inside `changing_run`. That makes requests for the
+same run wait for each other, and tells channels when seats sell out or open up. A
+transaction must change only one run, which rules out deadlocks.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select, update
-from sqlalchemy.orm import Session, contains_eager
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
 from horizon import audit
 from horizon.audit import Actor
 from horizon.clock import Clock
+from horizon.engine import outbox
 from horizon.engine.errors import (
     DepartureNotFound,
     InvalidRequest,
@@ -42,6 +45,14 @@ class DepartureAvailability:
 
 
 @dataclass(frozen=True)
+class Cause:
+    """The channel and departure behind a change: that channel already knows about it."""
+
+    channel_id: int
+    departure_id: int
+
+
+@dataclass(frozen=True)
 class SeatChange:
     before: int
     after: int
@@ -65,8 +76,14 @@ def find_channel_product(session: Session, channel: str, external_id: str) -> Ch
     return found
 
 
-def lock_run(session: Session, run_id: int, now: Clock) -> tuple[VehicleRun, datetime]:
-    """Lock a run, tidy its overdue holds, and return it with the time after any wait."""
+@contextmanager
+def changing_run(
+    session: Session, run_id: int, now: Clock, cause: Cause | None = None
+) -> Iterator[tuple[VehicleRun, datetime]]:
+    """Lock a run, tidy its overdue holds, and give it with the time after any wait.
+
+    On leaving, queue a notification for every channel whose view changed enough.
+    """
     run = session.scalars(
         select(VehicleRun)
         .where(VehicleRun.id == run_id)
@@ -74,7 +91,21 @@ def lock_run(session: Session, run_id: int, now: Clock) -> tuple[VehicleRun, dat
         .execution_options(populate_existing=True)
     ).one()
     moment = now()
-    session.execute(
+    before = _seats_by_listing(session, run, moment, fresh=True)
+    _expire_overdue_holds(session, run_id, moment)
+    yield run, moment
+    session.flush()
+    after = _seats_by_listing(session, run, moment)
+    for (listing, departure), seats in after.items():
+        known = cause == Cause(listing.channel_id, departure.id)
+        if outbox.worth_announcing(
+            before.get((listing, departure), 0), seats, departure, moment, channel_knows=known
+        ):
+            outbox.add(session, listing.channel_id, [departure.id], moment)
+
+
+def _expire_overdue_holds(session: Session, run_id: int, moment: datetime) -> None:
+    expired = session.scalars(
         update(Reservation)
         .where(
             Reservation.run_id == run_id,
@@ -82,8 +113,53 @@ def lock_run(session: Session, run_id: int, now: Clock) -> tuple[VehicleRun, dat
             Reservation.held_until <= moment,
         )
         .values(status="expired")
+        .returning(Reservation.id)
+    ).all()
+    for reservation_id in expired:
+        audit.record(
+            session,
+            at=moment,
+            actor=audit.SYSTEM,
+            action="reservation.expired",
+            entity_type="reservation",
+            entity_id=reservation_id,
+            before={"status": "held"},
+            after={"status": "expired"},
+        )
+
+
+def _seats_by_listing(
+    session: Session, run: VehicleRun, moment: datetime, *, fresh: bool = False
+) -> dict[tuple[ChannelProduct, Departure], int]:
+    """What each notified channel may sell of each departure on the run.
+
+    Goes by recorded status, so an overdue hold counts until it is marked expired. That
+    is what makes its expiry show up as a change.
+    """
+    listings = session.execute(
+        select(ChannelProduct, Departure)
+        .join(Departure, Departure.product_id == ChannelProduct.product_id)
+        .join(Channel, Channel.id == ChannelProduct.channel_id)
+        .options(joinedload(ChannelProduct.product), joinedload(Departure.product))
+        .where(Departure.run_id == run.id, Channel.notify_availability)
+        .order_by(Departure.id)
+        .execution_options(populate_existing=fresh)
+    ).all()
+    if not listings:
+        return {}
+    committed = sum(
+        session.scalar(
+            select(func.coalesce(func.sum(table.seats), 0)).where(
+                table.run_id == run.id, table.status == status
+            )
+        )
+        or 0
+        for table, status in ((Booking, "confirmed"), (Reservation, "held"))
     )
-    return run, moment
+    return {
+        (listing, departure): seats_for_sale(listing, departure, run, int(committed), moment)
+        for listing, departure in listings
+    }
 
 
 def committed_seats(session: Session, run_ids: Iterable[int], moment: datetime) -> dict[int, int]:
@@ -145,15 +221,15 @@ def availability(
     ]
 
 
-def find_run_id(session: Session, product_code: str, starts_at: datetime) -> int:
-    run_id = session.scalar(
-        select(Departure.run_id)
+def find_departure(session: Session, product_code: str, starts_at: datetime) -> Departure:
+    departure = session.scalar(
+        select(Departure)
         .join(Product)
         .where(Product.code == product_code, Departure.starts_at == starts_at)
     )
-    if run_id is None:
-        raise DepartureNotFound(f"No departure of {product_code!r} at {starts_at}.")
-    return run_id
+    if departure is None:
+        raise DepartureNotFound(f"There is no departure of {product_code} at that time.")
+    return departure
 
 
 def change_seats(
@@ -175,35 +251,110 @@ def change_seats(
         raise InvalidRequest("Give either a new number of seats or a change, not both.")
     if not reason.strip():
         raise InvalidRequest("A reason is required.")
-    run, moment = lock_run(session, run_id, now)
-    before = run.seats_sellable
-    after = set_to if set_to is not None else before + (change_by or 0)
+    with changing_run(session, run_id, now) as (run, moment):
+        before = run.seats_sellable
+        after = set_to if set_to is not None else before + (change_by or 0)
 
-    committed = committed_seats(session, [run_id], moment)[run_id]
-    if after < committed:
-        raise SeatChangeRejected(
-            f"{committed} seats are already sold or held, so the limit cannot be {after}."
+        committed = committed_seats(session, [run_id], moment)[run_id]
+        if after < committed:
+            raise SeatChangeRejected(
+                f"{committed} seats are already sold or held, so the limit cannot be {after}."
+            )
+        physical = session.scalar(
+            select(func.sum(Vehicle.seats))
+            .join(VehicleAssignment, VehicleAssignment.vehicle_id == Vehicle.id)
+            .where(VehicleAssignment.run_id == run_id)
         )
-    physical = session.scalar(
-        select(func.sum(Vehicle.seats))
-        .join(VehicleAssignment, VehicleAssignment.vehicle_id == Vehicle.id)
-        .where(VehicleAssignment.run_id == run_id)
-    )
-    if physical is not None and after > physical:
-        raise SeatChangeRejected(
-            f"The assigned vehicles have {physical} seats, so the limit cannot be {after}."
+        if physical is not None and after > physical:
+            raise SeatChangeRejected(
+                f"The assigned vehicles have {physical} seats, so the limit cannot be {after}."
+            )
+        run.seats_sellable = after
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="run.seats_changed",
+            entity_type="vehicle_run",
+            entity_id=run_id,
+            before={"seats_sellable": before},
+            after={"seats_sellable": after},
+            reason=reason,
         )
-    run.seats_sellable = after
+    return SeatChange(before=before, after=after, committed=committed)
+
+
+def set_blocked(
+    session: Session, departure: Departure, blocked: bool, *, actor: Actor, reason: str, now: Clock
+) -> None:
+    """Stop or restart sales of one departure. Existing holds and bookings are kept."""
+    if not reason.strip():
+        raise InvalidRequest("A reason is required.")
+    with changing_run(session, departure.run_id, now) as (_, moment):
+        session.refresh(departure)
+        before = departure.blocked
+        departure.blocked = blocked
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="departure.blocked" if blocked else "departure.unblocked",
+            entity_type="departure",
+            entity_id=departure.id,
+            before={"blocked": before},
+            after={"blocked": blocked},
+            reason=reason,
+        )
+
+
+def set_listing_active(
+    session: Session,
+    channel: str,
+    external_id: str,
+    active: bool,
+    *,
+    actor: Actor,
+    reason: str,
+    now: Clock,
+) -> None:
+    """Pause or resume a whole product on one channel. A paused product shows no seats."""
+    if not reason.strip():
+        raise InvalidRequest("A reason is required.")
+    listing = find_channel_product(session, channel, external_id)
+    moment = now()
+    if listing.active == active:
+        return
+    listing.active = active
     audit.record(
         session,
         at=moment,
         actor=actor,
-        action="run.seats_changed",
-        entity_type="vehicle_run",
-        entity_id=run_id,
-        before={"seats_sellable": before},
-        after={"seats_sellable": after},
+        action="listing.resumed" if active else "listing.paused",
+        entity_type="channel_product",
+        entity_id=listing.id,
+        before={"active": not active},
+        after={"active": active},
         reason=reason,
     )
     session.flush()
-    return SeatChange(before=before, after=after, committed=committed)
+    departures = session.scalars(
+        select(Departure.id)
+        .where(Departure.product_id == listing.product_id, Departure.starts_at > moment)
+        .order_by(Departure.id)
+    ).all()
+    outbox.add(session, listing.channel_id, departures, moment)
+
+
+def expire_holds(session: Session, run_id: int, now: Clock) -> None:
+    with changing_run(session, run_id, now):
+        pass
+
+
+def runs_with_overdue_holds(session: Session, now: Clock) -> list[int]:
+    return list(
+        session.scalars(
+            select(Reservation.run_id)
+            .where(Reservation.status == "held", Reservation.held_until <= now())
+            .distinct()
+        )
+    )

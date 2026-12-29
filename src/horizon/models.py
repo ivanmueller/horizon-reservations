@@ -61,6 +61,8 @@ class Channel(WithId, Base):
     __tablename__ = "channels"
     code: Mapped[str] = mapped_column(unique=True)
     name: Mapped[str]
+    # Whether this channel wants to be told when seats sell out or open up.
+    notify_availability: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class Product(WithId, Base):
@@ -77,6 +79,8 @@ class Product(WithId, Base):
     max_party: Mapped[int]
     cutoff_seconds: Mapped[int] = mapped_column(server_default=text("0"))
     active: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Often sells out: also announce changes when few seats are left.
+    high_demand: Mapped[bool] = mapped_column(server_default=text("false"))
 
     categories: Mapped[list["ProductCategory"]] = relationship(order_by="ProductCategory.id")
 
@@ -253,6 +257,7 @@ class Booking(WithId, Base):
     travelers: Mapped[list[dict[str, Any]] | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     cancelled_at: Mapped[datetime | None]
+    anonymised_at: Mapped[datetime | None]
 
     passengers: Mapped[list["Passenger"]] = relationship(order_by="Passenger.id")
     departure: Mapped[Departure] = relationship()
@@ -273,8 +278,34 @@ class Passenger(WithId, Base):
     redeemed_at: Mapped[datetime | None]
 
 
+class NotificationOutbox(WithId, Base):
+    """A departure a channel must be told about.
+
+    Written in the same transaction as the change. It holds no seat numbers: the current
+    number is read when sending, so several quick changes become one message.
+    """
+
+    __tablename__ = "notification_outbox"
+    __table_args__ = (UniqueConstraint("channel_id", "departure_id"),)
+    channel_id: Mapped[int] = mapped_column(ForeignKey("channels.id"))
+    departure_id: Mapped[int] = mapped_column(ForeignKey("departures.id"))
+    # Goes up with every new change, so a change made while sending is not lost.
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    next_attempt_at: Mapped[datetime] = mapped_column(index=True)
+    # Set when the channel refused it and repeating would not help.
+    failed_at: Mapped[datetime | None]
+    last_error: Mapped[str | None]
+
+    channel: Mapped[Channel] = relationship()
+    departure: Mapped[Departure] = relationship()
+
+
 class ApiExchange(WithId, Base):
-    """One partner request and our answer, with personal data removed. Kept for a limited time."""
+    """One message to or from a partner and its answer, without personal data.
+
+    Kept for a limited time.
+    """
 
     __tablename__ = "api_exchanges"
     at: Mapped[datetime] = mapped_column(index=True)

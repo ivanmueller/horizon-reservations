@@ -345,7 +345,7 @@ def test_availability_range_includes_both_ends(world, clock):
 def test_vehicle_cannot_be_on_two_overlapping_runs(world):
     with world.session() as s:
         run = s.get_one(VehicleRun, world.run_id)
-        bus = s.scalars(select(Vehicle).where(Vehicle.name == f"TEST bus {world.n}")).one()
+        bus = s.scalars(select(Vehicle).where(Vehicle.name == f"WORLD bus {world.n}")).one()
         clash = VehicleRun(
             name="clash",
             starts_at=run.ends_at - timedelta(hours=1),

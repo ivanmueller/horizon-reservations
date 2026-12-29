@@ -17,6 +17,9 @@ class Actor:
     request_id: str | None = None
 
 
+SYSTEM = Actor("system")
+
+
 def record(
     session: Session,
     *,

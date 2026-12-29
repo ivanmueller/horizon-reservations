@@ -7,7 +7,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from gyg_client import Gyg
-from sqlalchemy import Engine, make_url, text
+from sqlalchemy import Engine, delete, make_url, select, text
 from sqlalchemy.orm import Session
 
 from horizon.audit import Actor
@@ -19,6 +19,8 @@ from horizon.engine.reservations import Contact, PartyItem
 from horizon.models import (
     Channel,
     ChannelProduct,
+    Departure,
+    NotificationOutbox,
     Product,
     ProductCategory,
     Vehicle,
@@ -86,7 +88,7 @@ class World:
                 ends_at=datetime(2027, 1, 15, 22, tzinfo=UTC),
                 seats_sellable=10,
             )
-            bus = Vehicle(name=f"TEST bus {self.n}", seats=14)
+            bus = Vehicle(name=f"WORLD bus {self.n}", seats=14)
             channels = [Channel(code=self.channel(k), name=k) for k in ("gyg", "web")]
             s.add_all([run, bus, *channels])
             s.flush()
@@ -119,6 +121,40 @@ class World:
 
     def product(self, letter: str) -> str:
         return f"TEST-{self.n}-{letter}"
+
+    def notify(self, *kinds: str, high_demand: bool = False) -> None:
+        with self.session() as s, s.begin():
+            for kind in kinds:
+                s.scalars(
+                    select(Channel).where(Channel.code == self.channel(kind))
+                ).one().notify_availability = True
+            for letter in "ab":
+                s.scalars(
+                    select(Product).where(Product.code == self.product(letter))
+                ).one().high_demand = high_demand
+
+    def queued(self, kind: str = "gyg") -> str:
+        """The products waiting to be announced to a channel, such as "ab"."""
+        with self.session() as s:
+            codes = s.scalars(
+                select(Product.code)
+                .join(Departure)
+                .join(NotificationOutbox)
+                .join(Channel)
+                .where(Channel.code == self.channel(kind))
+                .order_by(Product.code)
+            )
+            return "".join(code[-1] for code in codes)
+
+    def clear_queue(self) -> None:
+        with self.session() as s, s.begin():
+            s.execute(
+                delete(NotificationOutbox).where(
+                    NotificationOutbox.departure_id.in_(
+                        select(Departure.id).where(Departure.run_id == self.run_id)
+                    )
+                )
+            )
 
     def session(self) -> Session:
         return Session(self.db, expire_on_commit=False)

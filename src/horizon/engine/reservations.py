@@ -6,7 +6,8 @@ Functions work inside the caller's transaction, which the caller commits.
 import hashlib
 import secrets
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -32,9 +33,10 @@ from horizon.engine.errors import (
     ReservationNotUsable,
 )
 from horizon.engine.inventory import (
+    Cause,
+    changing_run,
     committed_seats,
     find_channel_product,
-    lock_run,
     seats_for_sale,
 )
 from horizon.models import (
@@ -138,84 +140,86 @@ def reserve(
         raise DepartureNotFound("There is no departure at the requested time.")
 
     fingerprint = _fingerprint(departure.id, counts)
-    run, moment = lock_run(session, departure.run_id, now)
-    session.refresh(departure)
+    cause = Cause(listing.channel_id, departure.id)
+    with changing_run(session, departure.run_id, now, cause) as (run, moment):
+        session.refresh(departure)
 
-    # Already confirmed: the channel lost our answer and is starting again. Return the
-    # original reservation, so that booking it returns the original booking.
-    confirmed = session.scalar(
-        select(Reservation.reference)
-        .join(Booking, Booking.reservation_id == Reservation.id)
-        .where(
-            Booking.channel_id == listing.channel_id,
-            Booking.channel_reference == channel_reference,
-            Booking.fingerprint == fingerprint,
-            Booking.status == "confirmed",
+        # Already confirmed: the channel lost our answer and is starting again. Return the
+        # original reservation, so that booking it returns the original booking.
+        confirmed = session.scalar(
+            select(Reservation.reference)
+            .join(Booking, Booking.reservation_id == Reservation.id)
+            .where(
+                Booking.channel_id == listing.channel_id,
+                Booking.channel_reference == channel_reference,
+                Booking.fingerprint == fingerprint,
+                Booking.status == "confirmed",
+            )
         )
-    )
-    if confirmed is not None:
-        return Hold(reference=confirmed, expires_at=moment + HOLD)
+        if confirmed is not None:
+            return Hold(reference=confirmed, expires_at=moment + HOLD)
 
-    # `lock_run` has just expired overdue holds, so a held one is active. One inside its
-    # grace period is past its advertised expiry, so its clock is restarted.
-    active = session.scalar(
-        select(Reservation).where(
-            Reservation.channel_id == listing.channel_id,
-            Reservation.channel_reference == channel_reference,
-            Reservation.fingerprint == fingerprint,
-            Reservation.status == "held",
+        # `changing_run` has just expired overdue holds, so a held one is active. One inside its
+        # grace period is past its advertised expiry, so its clock is restarted.
+        active = session.scalar(
+            select(Reservation).where(
+                Reservation.channel_id == listing.channel_id,
+                Reservation.channel_reference == channel_reference,
+                Reservation.fingerprint == fingerprint,
+                Reservation.status == "held",
+            )
         )
-    )
-    if active is not None:
-        if active.expires_at <= moment:
-            active.expires_at = moment + HOLD
-            active.held_until = active.expires_at + GRACE
-        return Hold(reference=active.reference, expires_at=active.expires_at)
+        if active is not None:
+            if active.expires_at <= moment:
+                active.expires_at = moment + HOLD
+                active.held_until = active.expires_at + GRACE
+            return Hold(reference=active.reference, expires_at=active.expires_at)
 
-    if departure.starts_at <= moment:
-        raise DepartureInPast("The requested departure is in the past.")
-    _check_party(listing.product, counts)
-    committed = committed_seats(session, [run.id], moment)[run.id]
-    available = seats_for_sale(listing, departure, run, committed, moment)
-    if counts.total() > available:
-        raise NotEnoughSeats(requested=counts.total(), available=available)
+        if departure.starts_at <= moment:
+            raise DepartureInPast("The requested departure is in the past.")
+        _check_party(listing.product, counts)
+        committed = committed_seats(session, [run.id], moment)[run.id]
+        available = seats_for_sale(listing, departure, run, committed, moment)
+        if counts.total() > available:
+            raise NotEnoughSeats(requested=counts.total(), available=available)
 
-    reservation = Reservation(
-        reference=_reference("R"),
-        channel_id=listing.channel_id,
-        channel_reference=channel_reference,
-        departure_id=departure.id,
-        run_id=run.id,
-        seats=counts.total(),
-        fingerprint=fingerprint,
-        status="held",
-        expires_at=moment + HOLD,
-        held_until=moment + HOLD + GRACE,
-        items=[ReservationItem(category=code, count=count) for code, count in counts.items()],
-    )
-    session.add(reservation)
-    session.flush()
-    audit.record(
-        session,
-        at=moment,
-        actor=actor,
-        action="reservation.held",
-        entity_type="reservation",
-        entity_id=reservation.id,
-        after={
-            "reference": reservation.reference,
-            "status": "held",
-            "seats": reservation.seats,
-            "run_id": run.id,
-        },
-    )
-    session.flush()
-    return Hold(reference=reservation.reference, expires_at=reservation.expires_at)
+        reservation = Reservation(
+            reference=_reference("R"),
+            channel_id=listing.channel_id,
+            channel_reference=channel_reference,
+            departure_id=departure.id,
+            run_id=run.id,
+            seats=counts.total(),
+            fingerprint=fingerprint,
+            status="held",
+            expires_at=moment + HOLD,
+            held_until=moment + HOLD + GRACE,
+            items=[ReservationItem(category=code, count=count) for code, count in counts.items()],
+        )
+        session.add(reservation)
+        session.flush()
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="reservation.held",
+            entity_type="reservation",
+            entity_id=reservation.id,
+            after={
+                "reference": reservation.reference,
+                "status": "held",
+                "seats": reservation.seats,
+                "run_id": run.id,
+            },
+        )
+        session.flush()
+        return Hold(reference=reservation.reference, expires_at=reservation.expires_at)
 
 
-def _lock_reservation(
+@contextmanager
+def _changing_reservation(
     session: Session, channel: str, reference: str, channel_reference: str, now: Clock
-) -> tuple[Reservation, datetime]:
+) -> Iterator[tuple[Reservation, datetime]]:
     reservation = session.scalar(
         select(Reservation)
         .join(Channel)
@@ -227,9 +231,10 @@ def _lock_reservation(
     )
     if reservation is None:
         raise ReservationNotFound("The reservation does not exist.")
-    _, moment = lock_run(session, reservation.run_id, now)
-    session.refresh(reservation)
-    return reservation, moment
+    cause = Cause(reservation.channel_id, reservation.departure_id)
+    with changing_run(session, reservation.run_id, now, cause) as (_, moment):
+        session.refresh(reservation)
+        yield reservation, moment
 
 
 def cancel_reservation(
@@ -242,23 +247,26 @@ def cancel_reservation(
     now: Clock,
 ) -> None:
     """Release a hold. Succeeds if it was already released or has expired."""
-    reservation, moment = _lock_reservation(session, channel, reference, channel_reference, now)
-    if reservation.status == "booked":
-        raise ReservationNotUsable("The reservation has already been booked.")
-    if reservation.status != "held":
-        return
-    reservation.status = "cancelled"
-    audit.record(
-        session,
-        at=moment,
-        actor=actor,
-        action="reservation.cancelled",
-        entity_type="reservation",
-        entity_id=reservation.id,
-        before={"status": "held"},
-        after={"status": "cancelled"},
-    )
-    session.flush()
+    with _changing_reservation(session, channel, reference, channel_reference, now) as (
+        reservation,
+        moment,
+    ):
+        if reservation.status == "booked":
+            raise ReservationNotUsable("The reservation has already been booked.")
+        if reservation.status != "held":
+            return
+        reservation.status = "cancelled"
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="reservation.cancelled",
+            entity_type="reservation",
+            entity_id=reservation.id,
+            before={"status": "held"},
+            after={"status": "cancelled"},
+        )
+        session.flush()
 
 
 def _check_matches(
@@ -331,74 +339,75 @@ def book(
 ) -> Booking:
     """Turn a hold into a booking. Repeating the request returns the same booking."""
     counts = _count_party(party)
-    reservation, moment = _lock_reservation(
-        session, channel, reservation_reference, channel_reference, now
-    )
-    _check_matches(session, reservation, external_product_id, starts_at, counts)
-    details = {
-        "contact_first_name": contact.first_name,
-        "contact_last_name": contact.last_name,
-        "contact_email": contact.email,
-        "contact_phone": contact.phone,
-        "pickup": pickup,
-        "language": language,
-        "comment": comment,
-        "travelers": [asdict(traveler) for traveler in travelers] or None,
-    }
+    with _changing_reservation(session, channel, reservation_reference, channel_reference, now) as (
+        reservation,
+        moment,
+    ):
+        _check_matches(session, reservation, external_product_id, starts_at, counts)
+        details = {
+            "contact_first_name": contact.first_name,
+            "contact_last_name": contact.last_name,
+            "contact_email": contact.email,
+            "contact_phone": contact.phone,
+            "pickup": pickup,
+            "language": language,
+            "comment": comment,
+            "travelers": [asdict(traveler) for traveler in travelers] or None,
+        }
 
-    if reservation.status == "booked":
-        existing = session.scalars(
-            select(Booking).where(Booking.reservation_id == reservation.id)
-        ).one()
-        if existing.status != "confirmed":
-            raise ReservationNotUsable("The booking for this reservation was cancelled.")
-        _keep_latest_details(session, existing, details, actor, moment)
-        return existing
-    if reservation.status != "held":
-        raise ReservationNotUsable(f"The reservation is {reservation.status}.")
+        if reservation.status == "booked":
+            existing = session.scalars(
+                select(Booking).where(Booking.reservation_id == reservation.id)
+            ).one()
+            if existing.status != "confirmed":
+                raise ReservationNotUsable("The booking for this reservation was cancelled.")
+            _keep_latest_details(session, existing, details, actor, moment)
+            return existing
+        if reservation.status != "held":
+            raise ReservationNotUsable(f"The reservation is {reservation.status}.")
 
-    reservation.status = "booked"
-    booking = Booking(
-        reference=_reference("HT"),
-        reservation_id=reservation.id,
-        channel_id=reservation.channel_id,
-        channel_reference=channel_reference,
-        departure_id=reservation.departure_id,
-        run_id=reservation.run_id,
-        seats=reservation.seats,
-        fingerprint=reservation.fingerprint,
-        status="confirmed",
-        currency=currency,
-        **details,
-        passengers=[
-            Passenger(
-                category=item.category,
-                retail_price=item.retail_price,
-                ticket_code=_reference("T"),
-            )
-            for item in party
-            for _ in range(item.count)
-        ],
-    )
-    session.add(booking)
-    session.flush()
-    audit.record(
-        session,
-        at=moment,
-        actor=actor,
-        action="booking.confirmed",
-        entity_type="booking",
-        entity_id=booking.id,
-        after={
-            "reference": booking.reference,
-            "status": "confirmed",
-            "seats": booking.seats,
-            "run_id": booking.run_id,
-            "reservation": reservation.reference,
-        },
-    )
-    session.flush()
-    return booking
+        reservation.status = "booked"
+        booking = Booking(
+            reference=_reference("HT"),
+            reservation_id=reservation.id,
+            channel_id=reservation.channel_id,
+            channel_reference=channel_reference,
+            departure_id=reservation.departure_id,
+            run_id=reservation.run_id,
+            seats=reservation.seats,
+            fingerprint=reservation.fingerprint,
+            status="confirmed",
+            currency=currency,
+            **details,
+            passengers=[
+                Passenger(
+                    category=item.category,
+                    retail_price=item.retail_price,
+                    ticket_code=_reference("T"),
+                )
+                for item in party
+                for _ in range(item.count)
+            ],
+        )
+        session.add(booking)
+        session.flush()
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="booking.confirmed",
+            entity_type="booking",
+            entity_id=booking.id,
+            after={
+                "reference": booking.reference,
+                "status": "confirmed",
+                "seats": booking.seats,
+                "run_id": booking.run_id,
+                "reservation": reservation.reference,
+            },
+        )
+        session.flush()
+        return booking
 
 
 def cancel_booking(
@@ -421,24 +430,25 @@ def cancel_booking(
     )
     if booking is None:
         raise BookingNotFound("The booking does not exist.")
-    _, moment = lock_run(session, booking.run_id, now)
-    session.refresh(booking)
-    if booking.status == "cancelled":
-        raise BookingAlreadyCancelled("The booking is already cancelled.")
-    if any(passenger.redeemed_at for passenger in booking.passengers):
-        raise BookingRedeemed("The booking has already been used.")
-    if booking.departure.starts_at <= moment:
-        raise BookingInPast("The departure has already left.")
-    booking.status = "cancelled"
-    booking.cancelled_at = moment
-    audit.record(
-        session,
-        at=moment,
-        actor=actor,
-        action="booking.cancelled",
-        entity_type="booking",
-        entity_id=booking.id,
-        before={"status": "confirmed"},
-        after={"status": "cancelled"},
-    )
-    session.flush()
+    cause = Cause(booking.channel_id, booking.departure_id)
+    with changing_run(session, booking.run_id, now, cause) as (_, moment):
+        session.refresh(booking)
+        if booking.status == "cancelled":
+            raise BookingAlreadyCancelled("The booking is already cancelled.")
+        if any(passenger.redeemed_at for passenger in booking.passengers):
+            raise BookingRedeemed("The booking has already been used.")
+        if booking.departure.starts_at <= moment:
+            raise BookingInPast("The departure has already left.")
+        booking.status = "cancelled"
+        booking.cancelled_at = moment
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="booking.cancelled",
+            entity_type="booking",
+            entity_id=booking.id,
+            before={"status": "confirmed"},
+            after={"status": "cancelled"},
+        )
+        session.flush()

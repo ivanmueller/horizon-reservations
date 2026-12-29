@@ -1,0 +1,53 @@
+# Synthetic data for development, the sandbox and GetYourGuide's self-tests.
+# Nothing here is a real product, vehicle or departure.
+
+[[channels]]
+code = "getyourguide"
+name = "GetYourGuide"
+
+[[vehicles]]
+name = "TEST bus 1"
+seats = 14
+
+[[products]]
+code = "HT-TEST-LAKE"
+name = "TEST Lake shuttle"
+max_party = 10
+cutoff_minutes = 120
+channels = { getyourguide = "HT-TEST-LAKE" }
+categories = [
+    { code = "ADULT", min_age = 13 },
+    { code = "CHILD", min_age = 3, max_age = 12, needs_adult = true },
+    { code = "INFANT", min_age = 0, max_age = 2, needs_adult = true },
+]
+
+[[products]]
+code = "HT-TEST-TWOLAKES"
+name = "TEST Two lakes tour"
+max_party = 10
+cutoff_minutes = 120
+channels = { getyourguide = "HT-TEST-TWOLAKES" }
+categories = [
+    { code = "ADULT", min_age = 13 },
+    { code = "CHILD", min_age = 3, max_age = 12, needs_adult = true },
+]
+
+# Both products share this bus and its 14 seats.
+[[schedules]]
+name = "TEST morning"
+vehicle = "TEST bus 1"
+seats = 14
+duration_minutes = 240
+first_day = 2027-01-01
+departures = [
+    { product = "HT-TEST-LAKE", time = 08:00:00 },
+    { product = "HT-TEST-TWOLAKES", time = 08:30:00 },
+]
+
+[[schedules]]
+name = "TEST afternoon"
+vehicle = "TEST bus 1"
+seats = 14
+duration_minutes = 240
+first_day = 2027-01-01
+departures = [{ product = "HT-TEST-LAKE", time = 13:00:00 }]
