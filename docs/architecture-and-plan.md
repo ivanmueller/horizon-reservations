@@ -53,7 +53,7 @@ Based on the GetYourGuide (GYG) Supplier API docs, change log version 49, and bo
 |---|---|---|---|---|
 | T1 | Stack | **Python 3.13, FastAPI, PostgreSQL 16, SQLAlchemy 2, Alembic.** One application and one background worker from the same codebase. No Redis, Celery or microservices. | PostgreSQL already provides the locking, the job queue and the audit store. | Phase 0 |
 | T2 | Code generation from the GYG specs | **`datamodel-code-generator`** instead of the OpenAPI Generator named in the GYG skill. | It gives the same read-only generated contract without a Java or Docker build step. This departs from the skill, so it needs your agreement. If a trial in phase 0 fails, we use OpenAPI Generator. | Phase 0 |
-| T3 | Hosting | Sandbox: **two small Fly.io servers in Ashburn, Virginia, one of them the database**. Production hosting is decided after testing. | Quickest, easiest and cheapest way to start. | Phase 6 |
+| T3 | Hosting | Sandbox: **two small Fly.io servers in Ashburn, Virginia, one of them the database**. Production: see the [proposal](production-plan.md). | Quickest, easiest and cheapest way to start. | Phase 6 |
 | T4 | Domains | Sandbox: Fly.io's free HTTPS address. Production: `gyg.<your domain>`. | GYG needs public HTTPS URLs. | Phase 6 |
 | T5 | Staff interface | **Command-line tools only until certification**, then a small staff web interface. | GYG does not test it, but operations will need it before volume grows. | None |
 | T6 | Alerts | Error tracking plus an uptime check, sent to a named person. | GYG expects action and a reply on failed bookings within 48 hours. | Go-live |
