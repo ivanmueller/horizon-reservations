@@ -289,7 +289,7 @@ Each phase ends with passing tests and a review.
 | **2. GYG: availability and reservations** | Auth, response format, error mapping, availability, reserve, cancel-reservation | Contract tests pass for every error code |
 | **3. GYG: bookings** | Book, cancel-booking, retries, amendments | All situations in section 5 pass |
 | **4. Notifications and operations** | Worker, outbox, notification client, command-line tools, runbook | Every trigger passes against the fake server |
-| **5. Sandbox** | Hosting, monitoring, Integrator Portal setup | GYG self-tests pass in the testing environment. **Done 2026-12-31:** 24 of 24 for June 2027; January 2027 also reported as passed. Notifications still to test |
+| **5. Sandbox** | Hosting, monitoring, Integrator Portal setup | GYG self-tests pass in the testing environment. **Done 2026-12-31:** 24 of 24 for June 2027; January 2027 also reported as passed. GYG's test address accepted our notifications the same day, though it did not say whether it knows the test products |
 | **6. Certification** | Production environment, production self-tests, notification tests, GYG's live test | GYG confirms the integration |
 | **7. Go-live** | Connect one low-risk product, watch it, then connect the rest | You approve each product |
 
