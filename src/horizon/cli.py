@@ -26,6 +26,7 @@ from horizon.engine.errors import EngineError, InvalidRequest, ProductNotFound
 from horizon.localtime import InvalidLocalTime, check_timezone_data, to_utc
 from horizon.logs import use_json_logs
 from horizon.models import (
+    ApiExchange,
     AuditEvent,
     Booking,
     Channel,
@@ -233,6 +234,20 @@ def _notifications(session: Session, args: argparse.Namespace) -> str:
         f"{count:5}  {'refused' if failed else 'waiting'}{f' ({error})' if error else ''}"
         for failed, error, count in rows
     ]
+    sent = session.scalars(
+        select(ApiExchange)
+        .where(ApiExchange.channel == channel.code, ApiExchange.endpoint.startswith("sent: "))
+        .order_by(ApiExchange.id.desc())
+        .limit(5)
+    ).all()
+    lines.append("Latest messages:" if sent else "No messages sent in the last 90 days.")
+    for message in sent:
+        seats = ", ".join(
+            f"{slot['productId']} {slot['dateTime']} = {slot['vacancies']}"
+            for slot in ((message.request or {}).get("data") or {}).get("availabilities", [])[:3]
+        )
+        answer = message.error_code or "accepted"
+        lines.append(f"  {message.at:%Y-%m-%d %H:%M:%S} UTC  {answer}  {seats}")
     return "\n".join(lines)
 
 

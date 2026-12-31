@@ -48,7 +48,7 @@ uv run horizon notifications getyourguide on --by dana
 
 Turning it on does not announce older changes; GYG picks those up when it next asks. `off` stops everything at once. Messages already waiting stay in the queue and are sent, with the current seats, if you turn it on again.
 
-`horizon notifications getyourguide status --by dana` shows what is waiting:
+`horizon notifications getyourguide status --by dana` shows the latest messages with GYG's answers, and what is waiting:
 
 | Shown | Meaning | Action |
 |---|---|---|

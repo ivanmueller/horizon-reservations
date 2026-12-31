@@ -14,6 +14,7 @@ from sqlalchemy import func, select, update
 
 from horizon.channels.gyg import notifier as notifier_module
 from horizon.channels.gyg.notifier import PATH, Notifier
+from horizon.cli import main
 from horizon.config import Environment, GygNotifySettings
 from horizon.db import make_web_engine
 from horizon.engine import inventory
@@ -435,3 +436,15 @@ def test_notify_settings_are_all_or_nothing(monkeypatch, tmp_path):
     GygNotifySettings().check_allowed(Environment.SANDBOX)
     with pytest.raises(ValidationError):
         GygNotifySettings(url="https://sandbox.invalid")
+
+
+def test_status_shows_what_was_sent_and_the_answer(world, notifier, fake, capsys):
+    status = ["notifications", world.channel("gyg"), "status", "--by", "x"]
+    assert main(status) == 0
+    assert "No messages sent" in capsys.readouterr().out
+    fake.answers = [httpx.Response(500)]
+    block(world)
+    notifier.send_round()
+    assert main(status) == 0
+    shown = capsys.readouterr().out
+    assert "HTTP_500" in shown and f"{world.product('a')} 2027-01-15T08:00:00-06:00 = 0" in shown
