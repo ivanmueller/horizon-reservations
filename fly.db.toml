@@ -1,6 +1,6 @@
 # The sandbox's database: a small private server, reachable only by our own Fly.io apps.
 # It has no public address. Fly.io keeps daily copies of its disk for five days.
-primary_region = "yyz"
+primary_region = "iad"
 
 [build]
 image = "postgres:16"

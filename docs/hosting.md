@@ -1,8 +1,10 @@
 # Sandbox: getting it online
 
-Two small servers on Fly.io in Toronto: one for the application, one for its private database. GitHub installs and updates everything; you need only a browser.
+Two small servers on Fly.io in Ashburn, Virginia: one for the application, one for its private database. GitHub installs and updates everything; you need only a browser.
 
-**Cost: about $2 a month (US).** The servers cost about $7, and Fly.io takes $5 a month off for personal accounts with a card.
+**Cost: normally nothing.** Both servers and the disk use about $4.53 (US) a month, and Fly.io's Free plan includes $5 once a card is added. Above $5, Fly.io bills the *whole* month, without a cap, and emails a warning when $1 is left. So check before adding anything else to this account.
+
+**Why not Canada:** Fly.io closes Toronto in 2027 and accepts no new apps there. That is fine for synthetic data. Decide where real customers' data is kept before going live.
 
 ## Setup
 

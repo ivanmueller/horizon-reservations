@@ -42,7 +42,7 @@ if [[ -z "${DATABASE_URL:-}" ]]; then
     printf 'POSTGRES_PASSWORD="%s"\n' "$password" | flyctl secrets import --stage --app "$db"
   fi
   if [[ "$(flyctl volumes list --app "$db" --json)" != *'"pgdata"'* ]]; then
-    flyctl volumes create pgdata --size 1 --region yyz --yes --app "$db"
+    flyctl volumes create pgdata --size 1 --region iad --yes --app "$db"
   fi
   flyctl deploy --config fly.db.toml --ha=false --no-public-ips --yes --app "$db"
 fi

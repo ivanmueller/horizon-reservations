@@ -1,5 +1,5 @@
-# The sandbox: one small server in Toronto. GitHub deploys it with scripts/deploy_sandbox.sh.
-primary_region = "yyz"
+# The sandbox: one small server in Ashburn, Virginia. GitHub deploys it with scripts/deploy_sandbox.sh.
+primary_region = "iad"
 
 [env]
 HORIZON_ENVIRONMENT = "sandbox"
@@ -29,4 +29,4 @@ grace_period = "20s"
 
 [[vm]]
 size = "shared-cpu-1x"
-memory = "512mb"
+memory = "256mb"
