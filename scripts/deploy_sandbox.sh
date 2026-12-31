@@ -3,13 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for name in FLY_API_TOKEN DATABASE_URL GYG_PASSWORD; do
+for name in FLY_API_TOKEN GYG_PASSWORD; do
   if [[ -z "${!name:-}" ]]; then
     echo "::notice::Sandbox not deployed: the secret for $name is not set. See docs/hosting.md."
     exit 0
   fi
 done
-if [[ "$DATABASE_URL" == *"["* ]]; then
+if [[ "${DATABASE_URL:-}" == *"["* ]]; then
   echo "::error::SANDBOX_DATABASE_URL still contains [YOUR-PASSWORD]. Put the password in its place."
   exit 1
 fi
@@ -26,8 +26,31 @@ if ! flyctl status --app "$app" >/dev/null 2>&1; then
   flyctl ips allocate-v6 --app "$app"
 fi
 
+# Without a database of your own, keep one on Fly.io. Nobody needs to know its password: it
+# is made here once, and stored only on the two servers.
+if [[ -z "${DATABASE_URL:-}" ]]; then
+  db="$app-db"
+  if ! flyctl status --app "$db" >/dev/null 2>&1; then
+    flyctl apps create "$db" --org "${FLY_ORG:-personal}"
+  fi
+  if [[ "$(flyctl secrets list --app "$db")" != *POSTGRES_PASSWORD* ]]; then
+    password=$(openssl rand -hex 24)
+    # The application first: if the second step fails, the next run simply starts again.
+    # Fly.io's private network is already encrypted, so no certificate is needed.
+    printf 'HORIZON_DATABASE_URL="postgresql://horizon:%s@%s.internal:5432/horizon?sslmode=disable"\n' \
+      "$password" "$db" | flyctl secrets import --stage --app "$app"
+    printf 'POSTGRES_PASSWORD="%s"\n' "$password" | flyctl secrets import --stage --app "$db"
+  fi
+  if [[ "$(flyctl volumes list --app "$db" --json)" != *'"pgdata"'* ]]; then
+    flyctl volumes create pgdata --size 1 --region yyz --yes --app "$db"
+  fi
+  flyctl deploy --config fly.db.toml --ha=false --no-public-ips --yes --app "$db"
+fi
+
 {
-  printf 'HORIZON_DATABASE_URL="%s"\n' "$DATABASE_URL"
+  if [[ -n "${DATABASE_URL:-}" ]]; then
+    printf 'HORIZON_DATABASE_URL="%s"\n' "$DATABASE_URL"
+  fi
   printf 'HORIZON_GYG_PASSWORD="%s"\n' "$GYG_PASSWORD"
   if [[ -n "${GYG_PREVIOUS_PASSWORD:-}" ]]; then
     printf 'HORIZON_GYG_PREVIOUS_USERNAME="gyg-horizon-sandbox"\n'

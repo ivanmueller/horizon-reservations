@@ -4,6 +4,8 @@ Written 2026-12-29 for an independent review. It describes commit `c4dceb8` on b
 
 **Reviewed the same day.** Several points below have changed since: see the [response to the review](review-response.md).
 
+**Hosting has changed too:** the sandbox now keeps its database on Fly.io, so Supabase is optional. See [hosting](hosting.md).
+
 ## 1. Goal
 
 Horizon Tours runs tours and shuttles in the Canadian Rockies. It wants its own reservation system. The first objective is GetYourGuide's (GYG) **single-supplier API integration and certification**. Viator and direct website sales come later.

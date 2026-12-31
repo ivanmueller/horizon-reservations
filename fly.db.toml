@@ -1,0 +1,31 @@
+# The sandbox's database: a small private server, reachable only by our own Fly.io apps.
+# It has no public address. Fly.io keeps daily copies of its disk for five days.
+primary_region = "yyz"
+
+[build]
+image = "postgres:16"
+
+[env]
+POSTGRES_USER = "horizon"
+POSTGRES_DB = "horizon"
+PGDATA = "/data/pgdata"
+# Fits the small server.
+POSTGRES_INITDB_ARGS = "-c shared_buffers=32MB"
+
+[[mounts]]
+source = "pgdata"
+destination = "/data"
+
+[checks.postgres]
+type = "tcp"
+port = 5432
+interval = "15s"
+timeout = "5s"
+grace_period = "30s"
+
+[[restart]]
+policy = "always"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "256mb"

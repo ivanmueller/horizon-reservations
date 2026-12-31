@@ -5,7 +5,7 @@ primary_region = "yyz"
 HORIZON_ENVIRONMENT = "sandbox"
 HORIZON_RUN_WORKER = "true"
 HORIZON_GYG_USERNAME = "gyg-horizon-sandbox"
-# Refuse any database that cannot prove it is Supabase's.
+# With Supabase: refuse any database that cannot prove it is Supabase's.
 PGSSLMODE = "verify-full"
 PGSSLROOTCERT = "/app/certs/supabase-ca.crt"
 
