@@ -289,7 +289,7 @@ Each phase ends with passing tests and a review.
 | **2. GYG: availability and reservations** | Auth, response format, error mapping, availability, reserve, cancel-reservation | Contract tests pass for every error code |
 | **3. GYG: bookings** | Book, cancel-booking, retries, amendments | All situations in section 5 pass |
 | **4. Notifications and operations** | Worker, outbox, notification client, command-line tools, runbook | Every trigger passes against the fake server |
-| **5. Sandbox** | Hosting, monitoring, Integrator Portal setup | GYG self-tests pass in the testing environment |
+| **5. Sandbox** | Hosting, monitoring, Integrator Portal setup | GYG self-tests pass in the testing environment. **Done 2026-12-31:** 24 of 24 for June 2027; January 2027 also reported as passed. Notifications still to test |
 | **6. Certification** | Production environment, production self-tests, notification tests, GYG's live test | GYG confirms the integration |
 | **7. Go-live** | Connect one low-risk product, watch it, then connect the rest | You approve each product |
 
@@ -310,7 +310,7 @@ Each phase ends with passing tests and a review.
 
 For supplier-api@getyourguide.com. Nothing has been sent.
 
-1. Do your systems use UTC−06:00 all year for `America/Edmonton`, following the 2026 change?
+1. Do your systems use UTC−06:00 all year for `America/Edmonton`, following the 2026 change? **Evidence that they may not:** on 2026-12-31 the portal's self-test for January 2027 asked for `2027-01-15T00:00:00-07:00`. If the sales side does the same, an 8:00 winter departure would be shown as 7:00. Must be settled before selling winter dates.
 2. If a customer changes only traveler details, not date or passengers, do you send a new reserve and book? If so, how should we distinguish that from a retry? Treating it as a retry returns the original booking reference, which you might then cancel.
 3. After a hold expires, is success the right response to `cancel-reservation`, or do you expect `INVALID_RESERVATION`?
 4. Can the final live test use a new, unpublished option instead of one already on sale?
