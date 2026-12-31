@@ -45,9 +45,10 @@ def test_block_and_unblock(world, run):
     assert world.seats("a") == 8
     with world.session() as s:
         actions = s.scalars(
-            select(AuditEvent.action).where(
-                AuditEvent.reason == "road closed", AuditEvent.entity_type == "departure"
-            )
+            select(AuditEvent.action)
+            .join(Departure, Departure.id == AuditEvent.entity_id)
+            .where(AuditEvent.entity_type == "departure", Departure.run_id == world.run_id)
+            .order_by(AuditEvent.id)
         ).all()
     assert actions == ["departure.blocked", "departure.unblocked"]
 
