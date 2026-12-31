@@ -159,6 +159,8 @@ class Departure(WithId, Base):
     __table_args__ = (
         UniqueConstraint("product_id", "starts_at"),
         UniqueConstraint("product_id", "local_date", "local_time"),
+        CheckConstraint("cancelled_at IS NULL OR blocked", name="cancelled_is_blocked"),
+        Index(None, "local_date"),
     )
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id"))
     run_id: Mapped[int] = mapped_column(ForeignKey("vehicle_runs.id"), index=True)
@@ -168,6 +170,8 @@ class Departure(WithId, Base):
     local_time: Mapped[time]
     starts_at: Mapped[datetime]
     blocked: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The tour will not run. Its bookings stay until each channel cancels them.
+    cancelled_at: Mapped[datetime | None]
 
     product: Mapped[Product] = relationship()
 
@@ -316,6 +320,28 @@ class ApiExchange(WithId, Base):
     response: Mapped[dict[str, Any]]
     error_code: Mapped[str | None]
     duration_ms: Mapped[int]
+
+
+class StaffUser(WithId, Base):
+    """A person who may use the staff page. Never deleted: the audit trail names them."""
+
+    __tablename__ = "staff_users"
+    __table_args__ = (CheckConstraint("role IN ('manager', 'viewer')", name="known_role"),)
+    name: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str]
+    role: Mapped[str]
+    active: Mapped[bool] = mapped_column(server_default=text("true"))
+
+
+class StaffSession(WithId, Base):
+    """Someone who is logged in. Only a hash of the browser's token is kept."""
+
+    __tablename__ = "staff_sessions"
+    token_hash: Mapped[str] = mapped_column(unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("staff_users.id"), index=True)
+    expires_at: Mapped[datetime]
+
+    user: Mapped[StaffUser] = relationship()
 
 
 class AuditEvent(WithId, Base):

@@ -32,6 +32,15 @@ uv run horizon load setup/synthetic.toml --by dana
 - Without `last_day`, departures are created 365 days ahead, the range GYG asks for. **Load the file again at least monthly** to keep that range full.
 - Keep files with real products out of the sandbox.
 
+## The staff page
+
+Open `/staff/` on the server's address. It does the everyday work of the command line: departures and passenger lists, seats, stopping sales, pausing products and finding bookings.
+
+- **Accounts:** `owner` always exists once its password is set (`HORIZON_STAFF_PASSWORD`; changing that setting and releasing again resets it). Managers add everyone else under *People*. Viewers can look at everything, customers included, but change nothing.
+- Logins last 12 hours. After 10 wrong passwords for a name, that name must wait 10 minutes; people already logged in are not affected.
+- Every change needs a reason and is kept in the audit history under the person's name.
+- **Cancelling a tour** stops its sales and lists the customers left on it. It does not tell or refund them. Cancel each booking at GYG; when GYG tells us, the customer leaves the list. We have not yet seen how GYG's Supplier Portal does this: check it during certification.
+
 ## The worker
 
 The worker must always be running, one per environment. In the sandbox it runs inside the web server (`HORIZON_RUN_WORKER=true`); otherwise start `horizon worker`. A second one waits as a standby. Every 5 seconds it expires overdue holds and sends notifications; every hour it applies data retention. `/health/worker` answers `stopped`, `late` or `notifications refused` when something is wrong.

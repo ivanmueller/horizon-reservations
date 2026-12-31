@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Bookings – Horizon{% endblock %}
+{% block main %}
+<h1>Find a booking</h1>
+<form method="get" action="/staff/bookings" class="search"><label>Name, reference, email or phone <input type="search" name="q" value="{{ words }}" minlength="2" required></label> <button>Search</button></form>
+{% if words and not found %}<p class="card">Nothing found for “{{ words }}”.</p>{% endif %}
+{% for booking in found %}
+<a class="card trip" href="/staff/runs/{{ booking.departure.run_id }}">
+  <div><b>{{ booking.contact_first_name }} {{ booking.contact_last_name }}</b><br><span class="soft">{{ booking.channel_reference }} · {{ booking.reference }}</span></div>
+  <div><p>{{ booking.departure.product.name }}, {{ (booking.departure.starts_at|local(booking.departure.product.timezone)).strftime("%a %b %-d, %Y, %-I:%M %p") }}</p>
+  <p class="soft">{{ booking|party }} · {{ booking.contact_phone or "no phone" }} · {{ booking.contact_email or "no email" }}</p>
+  {% if booking.status == "cancelled" %}<p><span class="status cancelled">Cancelled</span></p>{% endif %}</div>
+</a>
+{% endfor %}
+{% if found|length == most %}<p class="soft">Only the latest {{ most }} are shown. Add another word to narrow it down.</p>{% endif %}
+{% endblock %}

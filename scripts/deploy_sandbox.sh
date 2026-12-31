@@ -23,6 +23,11 @@ if [[ -z "${NOTIFY_URL:-}" && -n "${NOTIFY_USERNAME:-}" && -n "${NOTIFY_PASSWORD
   NOTIFY_URL="https://supplier-api.getyourguide.com/sandbox"
 fi
 
+if [[ -n "${STAFF_PASSWORD:-}" ]] && (( ${#STAFF_PASSWORD} < 12 )); then
+  echo "::error::SANDBOX_STAFF_PASSWORD needs at least 12 characters."
+  exit 1
+fi
+
 app="${APP_NAME:-horizon-tours-sandbox}"
 if ! flyctl status --app "$app" >/dev/null 2>&1; then
   flyctl apps create "$app" --org "${FLY_ORG:-personal}"
@@ -57,6 +62,9 @@ fi
     printf 'HORIZON_DATABASE_URL="%s"\n' "$DATABASE_URL"
   fi
   printf 'HORIZON_GYG_PASSWORD="%s"\n' "$GYG_PASSWORD"
+  if [[ -n "${STAFF_PASSWORD:-}" ]]; then
+    printf 'HORIZON_STAFF_PASSWORD="%s"\n' "$STAFF_PASSWORD"
+  fi
   if [[ -n "${GYG_PREVIOUS_PASSWORD:-}" ]]; then
     printf 'HORIZON_GYG_PREVIOUS_USERNAME="gyg-horizon-sandbox"\n'
     printf 'HORIZON_GYG_PREVIOUS_PASSWORD="%s"\n' "$GYG_PREVIOUS_PASSWORD"
@@ -77,6 +85,9 @@ remove() {
   done
   if (( ${#names[@]} )); then flyctl secrets unset --stage --app "$app" "${names[@]}"; fi
 }
+if [[ -z "${STAFF_PASSWORD:-}" ]]; then
+  remove HORIZON_STAFF_PASSWORD
+fi
 if [[ -z "${NOTIFY_URL:-}" ]]; then
   remove HORIZON_GYG_NOTIFY_URL HORIZON_GYG_NOTIFY_USERNAME HORIZON_GYG_NOTIFY_PASSWORD
 fi

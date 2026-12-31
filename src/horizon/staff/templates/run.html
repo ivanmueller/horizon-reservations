@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "macros.html" import status, action %}
+{% set first = view.departures[0] %}
+{% block title %}{{ first.local.strftime("%b %-d, %-I:%M %p") }} – Horizon{% endblock %}
+{% block main %}
+<p><a href="/staff/?date={{ first.departure.local_date }}">← {{ first.local.strftime("%A, %B %-d, %Y") }}</a></p>
+<h1>{{ view.vehicles|join(", ") or "No vehicle" }}, {{ first.local.strftime("%-I:%M %p") }}</h1>
+<div class="card">
+  <p class="figures"><span><b>{{ view.left }}</b> seats left</span> <span><b>{{ view.booked }}</b> booked</span> <span><b>{{ view.held }}</b> being paid for</span> <span><b>{{ view.run.seats_sellable }}</b> seats we may sell</span></p>
+  {% if view.departures|length > 1 %}<p class="soft">These departures share the vehicle and its seats.</p>{% endif %}
+  {% if user.role == "manager" %}
+  {% call action("Raise or lower the seats", "/staff/runs/%d/seats"|format(view.run.id), "Change the seats", "At least %d (already booked or being paid for), and no more than the vehicle has."|format(view.taken)) %}
+  <label>Seats we may sell <input name="seats" type="number" min="{{ view.taken }}" max="999" value="{{ view.run.seats_sellable }}" required></label>
+  {% endcall %}
+  {% endif %}
+</div>
+{% for item in view.departures %}
+{% set id = item.departure.id %}
+<section class="card">
+  <h2>{{ item.local.strftime("%-I:%M %p") }} {{ item.departure.product.name }} {{ status(item.status) }}</h2>
+  {% if item.status == "cancelled" %}
+    {% if item.bookings %}
+    <p class="note bad"><strong>{{ item.bookings|length }} booking{{ "" if item.bookings|length == 1 else "s" }} still to cancel.</strong> Cancel each one where it was bought, such as GetYourGuide's Supplier Portal, so that the customer is told and refunded. It disappears from this list once that site has told us.</p>
+    {% else %}<p class="note good">No customers are left on this tour.</p>{% endif %}
+  {% endif %}
+  {% if item.bookings %}
+  <div class="wide"><table>
+    <thead><tr><th>Customer</th><th>People</th><th>Contact</th><th>Pickup and notes</th><th>Booking</th></tr></thead>
+    <tbody>{% for booking in item.bookings %}
+    <tr>
+      <td><b>{{ booking.contact_first_name }} {{ booking.contact_last_name }}</b>{% if booking.anonymised_at %}<span class="soft">Details deleted</span>{% endif %}{% for name in booking|travelers %}<br><span class="soft">{{ name }}</span>{% endfor %}</td>
+      <td>{{ booking|party }}</td>
+      <td>{% if booking.contact_phone %}<div><a href="tel:{{ booking.contact_phone|replace(' ', '') }}">{{ booking.contact_phone }}</a></div>{% endif %}<div>{{ booking.contact_email or "" }}</div></td>
+      <td>{% if booking.pickup %}<div>Pickup: {{ booking.pickup }}</div>{% endif %}{% if booking.comment %}<div>Note: {{ booking.comment }}</div>{% endif %}{% if booking.language %}<div class="soft">Language: {{ booking.language }}</div>{% endif %}</td>
+      <td>{{ booking.channel_reference }}<br><span class="soft">{{ booking.reference }}</span></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% elif item.status != "cancelled" %}<p class="soft">No bookings yet.</p>{% endif %}
+  {% if user.role == "manager" and item.status != "departed" %}
+  <div class="actions">
+  {% if item.departure.cancelled_at %}
+    {{ action("Undo the cancellation", "/staff/departures/%d/restore"|format(id), "Undo", "Use this only if the tour runs after all. Sales stay stopped until you open them again.") }}
+  {% else %}
+    {% if item.departure.blocked %}
+    {{ action("Open for sale again", "/staff/departures/%d/open"|format(id), "Open for sale", "Customers can book this departure again.") }}
+    {% else %}
+    {{ action("Stop sales", "/staff/departures/%d/stop"|format(id), "Stop sales", "Nobody can book this departure any more. Existing bookings are kept.") }}
+    {% endif %}
+    {{ action("Cancel this tour", "/staff/departures/%d/cancel"|format(id), "Cancel the tour", "Sales stop and the tour is marked as cancelled. Customers are NOT told or refunded by this page: you then cancel each booking at GetYourGuide.", danger=True) }}
+  {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% if history %}
+<section class="card"><h2>Changes by staff</h2>
+<ul class="history">{% for event in history %}<li><span class="soft">{{ (event.at|local).strftime("%b %-d, %-I:%M %p") }}, {{ event.actor|replace("staff:", "") }}</span> {{ {"run.seats_changed": "Seats changed", "departure.blocked": "Sales stopped", "departure.unblocked": "Opened for sale", "departure.cancelled": "Tour cancelled", "departure.cancellation_undone": "Cancellation undone"}.get(event.action, event.action) }}{% if event.action == "run.seats_changed" %} from {{ event.before.seats_sellable }} to {{ event.after.seats_sellable }}{% endif %}: {{ event.reason }}</li>{% endfor %}</ul></section>
+{% endif %}
+{% endblock %}

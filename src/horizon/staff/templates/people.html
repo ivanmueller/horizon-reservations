@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}People – Horizon{% endblock %}
+{% block main %}
+<h1>People</h1>
+{% if created %}<section class="note good"><p>Password for <b>{{ created[0] }}</b>: <code>{{ created[1] }}</code></p><p>It is shown only once. Pass it on safely, and ask them to change it by clicking their name at the top.</p></section>{% endif %}
+{% for person in people %}
+<section class="card person">
+  <h2>{{ person.name }} <span class="soft">{% if not person.active %}no access{% elif person.role == "manager" %}can change things{% else %}can only look{% endif %}</span></h2>
+  {% if person.name == owner %}<p class="soft">Main account. Its password is set in the server's settings.</p>
+  {% elif person.name != user.name %}
+  <form method="post" action="/staff/people/{{ person.id }}/access"><label>May <select name="access">
+    <option value="viewer"{% if person.active and person.role == "viewer" %} selected{% endif %}>only look</option>
+    <option value="manager"{% if person.active and person.role == "manager" %} selected{% endif %}>change things</option>
+    <option value="none"{% if not person.active %} selected{% endif %}>not log in</option>
+  </select></label> <button class="quiet">Save</button></form>
+  <form method="post" action="/staff/people/{{ person.id }}/password"><button class="quiet">New password</button></form>
+  {% endif %}
+</section>
+{% endfor %}
+<form method="post" action="/staff/people" class="card">
+  <h2>Add someone</h2>
+  <label>Name <input name="name" required maxlength="30" autocapitalize="none" autocomplete="off" placeholder="dana"></label>
+  <label>May <select name="role"><option value="viewer">only look (guides, drivers)</option><option value="manager">change things (office)</option></select></label>
+  <button>Add</button>
+</form>
+{% endblock %}

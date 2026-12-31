@@ -24,6 +24,8 @@ class ReleaseSettings(BaseSettings):
 
     # Set: the application gets its own limited account. Not set: it shares this one.
     app_database_password: SecretStr | None = Field(default=None, min_length=24)
+    # The staff page's main account. Set again to reset it.
+    staff_password: SecretStr | None = Field(default=None, min_length=12)
 
 
 def prepare_database(

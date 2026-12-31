@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from horizon import audit, setup_file
-from horizon.audit import Actor
+from horizon.audit import SYSTEM, Actor
 from horizon.clock import system_clock
 from horizon.config import Settings, get_settings
 from horizon.db import check_environment, label_database, make_engine, make_web_engine
@@ -37,6 +37,7 @@ from horizon.models import (
     VehicleRun,
 )
 from horizon.release import ReleaseSettings, prepare_database
+from horizon.staff import accounts
 from horizon.worker import prepare_worker
 
 Command = Callable[[Session, argparse.Namespace], str]
@@ -354,10 +355,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "prepare-database":
-        password = ReleaseSettings().app_database_password
+        release = ReleaseSettings()
+        password = release.app_database_password
         prepare_database(
             engine, settings.environment, password.get_secret_value() if password else None
         )
+        if release.staff_password:
+            with Session(engine) as session, session.begin():
+                accounts.set_owner_password(
+                    session, release.staff_password.get_secret_value(), SYSTEM, system_clock
+                )
         print(f"The {settings.environment.value} database is ready.")
         return 0
 

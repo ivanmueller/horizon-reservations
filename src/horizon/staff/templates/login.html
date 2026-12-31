@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Log in – Horizon{% endblock %}
+{% block main %}
+<form method="post" action="/staff/login" class="card narrow">
+  <h1>Horizon</h1>
+  <label>Name <input name="name" value="{{ name }}" autocomplete="username" autocapitalize="none" required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Log in</button>
+</form>
+{% endblock %}

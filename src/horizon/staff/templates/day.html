@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "macros.html" import status %}
+{% block title %}{{ when.strftime("%b %-d") }} – Horizon{% endblock %}
+{% block main %}
+{% if trouble %}<p class="note bad" role="alert"><strong>{{ trouble }}</strong> Tell whoever looks after the system.</p>{% endif %}
+{% if unfinished %}
+<section class="note bad">
+  <strong>Cancelled tours with customers still booked</strong>
+  <ul>{% for departure, count in unfinished %}
+    <li><a href="/staff/runs/{{ departure.run_id }}">{{ departure.product.name }}, {{ (departure.starts_at|local(departure.product.timezone)).strftime("%a %b %-d, %-I:%M %p") }}</a>: {{ count }} booking{{ "" if count == 1 else "s" }}</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+<h1>{% if when == today %}Today, {% endif %}{{ when.strftime("%A, %B %-d, %Y") }}</h1>
+<div class="days">
+  <a class="button" href="/staff/?date={{ before }}">← Day before</a>
+  <a class="button" href="/staff/?date={{ after }}">Next day →</a>
+  {% if when != today %}<a href="/staff/">Today</a>{% endif %}
+  <form method="get" action="/staff/"><label>Go to <input type="date" name="date" value="{{ when }}"></label> <button class="quiet">Show</button></form>
+</div>
+{% for view in runs %}
+<a class="card trip" href="/staff/runs/{{ view.run.id }}">
+  <div class="seats"><b>{{ view.left }}</b> of {{ view.run.seats_sellable }} seats left</div>
+  <div>
+    {% for item in view.departures %}
+    <p><b>{{ item.local.strftime("%-I:%M %p") }}</b> {{ item.departure.product.name }} {{ status(item.status) }} <span class="soft">{{ item.booked }} booked</span></p>
+    {% endfor %}
+    <p class="soft">{{ view.vehicles|join(", ") or "No vehicle" }}{% if view.held %} · {{ view.held }} being paid for{% endif %}</p>
+  </div>
+</a>
+{% else %}
+<p class="card">No departures on this day.</p>
+{% endfor %}
+{% endblock %}

@@ -19,6 +19,7 @@ from horizon.audit import Actor
 from horizon.clock import Clock
 from horizon.engine import outbox
 from horizon.engine.errors import (
+    DepartureInPast,
     DepartureNotFound,
     InvalidRequest,
     ProductNotFound,
@@ -299,6 +300,8 @@ def set_blocked(
         raise InvalidRequest("A reason is required.")
     with changing_run(session, departure.run_id, now) as (_, moment):
         session.refresh(departure)
+        if departure.cancelled_at and not blocked:
+            raise InvalidRequest("This departure is cancelled. Undo the cancellation first.")
         before = departure.blocked
         departure.blocked = blocked
         audit.record(
@@ -310,6 +313,44 @@ def set_blocked(
             entity_id=departure.id,
             before={"blocked": before},
             after={"blocked": blocked},
+            reason=reason,
+        )
+
+
+def set_departure_cancelled(
+    session: Session,
+    departure: Departure,
+    cancelled: bool,
+    *,
+    actor: Actor,
+    reason: str,
+    now: Clock,
+) -> None:
+    """Record that a tour will not run, and stop its sales.
+
+    Its bookings are kept: only the channel can cancel and refund them, and it then tells
+    us. Undoing the cancellation does not restart sales.
+    """
+    if not reason.strip():
+        raise InvalidRequest("A reason is required.")
+    with changing_run(session, departure.run_id, now) as (_, moment):
+        session.refresh(departure)
+        if (departure.cancelled_at is not None) == cancelled:
+            return
+        if departure.starts_at <= moment:
+            raise DepartureInPast("This departure has already left.")
+        before = {"blocked": departure.blocked, "cancelled": not cancelled}
+        departure.blocked = True
+        departure.cancelled_at = moment if cancelled else None
+        audit.record(
+            session,
+            at=moment,
+            actor=actor,
+            action="departure.cancelled" if cancelled else "departure.cancellation_undone",
+            entity_type="departure",
+            entity_id=departure.id,
+            before=before,
+            after={"blocked": True, "cancelled": cancelled},
             reason=reason,
         )
 

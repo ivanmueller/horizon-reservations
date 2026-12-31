@@ -1,0 +1,10 @@
+{% macro status(name) %}<span class="status {{ name|replace(' ', '-') }}">{{ name|capitalize }}</span>{% endmacro %}
+{% macro action(label, address, button, explanation, danger=False) %}
+<details class="action"><summary>{{ label }}</summary>
+<form method="post" action="{{ address }}">
+  <p>{{ explanation }}</p>
+  {% if caller is defined %}{{ caller() }}{% endif %}
+  <label>Reason <input name="reason" required maxlength="500" placeholder="For example: road closed"></label>
+  <button{% if danger %} class="danger"{% endif %}>{{ button }}</button>
+</form></details>
+{% endmacro %}

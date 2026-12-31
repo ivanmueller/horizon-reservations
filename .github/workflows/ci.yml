@@ -51,6 +51,7 @@ jobs:
       # Optional, if the usual name is taken or a company account is used.
       APP_NAME: ${{ vars.SANDBOX_APP_NAME }}
       FLY_ORG: ${{ vars.SANDBOX_FLY_ORG }}
+      STAFF_PASSWORD: ${{ secrets.SANDBOX_STAFF_PASSWORD }}
       NOTIFY_URL: ${{ secrets.SANDBOX_NOTIFY_URL }}
       NOTIFY_USERNAME: ${{ secrets.SANDBOX_NOTIFY_USERNAME }}
       NOTIFY_PASSWORD: ${{ secrets.SANDBOX_NOTIFY_PASSWORD }}

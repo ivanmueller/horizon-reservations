@@ -12,6 +12,7 @@ from horizon.config import GygSettings, Settings, get_settings
 from horizon.db import check_environment, make_web_engine
 from horizon.localtime import check_timezone_data
 from horizon.logs import use_json_logs
+from horizon.staff.pages import create_staff_router
 from horizon.worker import prepare_worker, worker_problem
 
 
@@ -42,6 +43,7 @@ def create_app(settings: Settings | None = None, gyg: GygSettings | None = None)
     # No slash redirects either: a redirected POST can lose its body.
     app = FastAPI(title="Horizon", lifespan=lifespan, openapi_url=None, redirect_slashes=False)
     app.include_router(create_router(engine, gyg.credentials(), system_clock))
+    app.include_router(create_staff_router(engine, settings.environment, system_clock))
 
     @app.get("/health")
     def health() -> dict[str, str]:

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Horizon{% endblock %}</title>
+<link rel="stylesheet" href="/staff/style.css">
+</head>
+<body>
+{% if environment != "production" %}<p class="banner">{{ environment|upper }}: made-up tours and customers only</p>{% endif %}
+{% if user %}
+<header>
+  <strong>Horizon</strong>
+  <nav>
+    <a href="/staff/">Departures</a>
+    <a href="/staff/bookings">Bookings</a>
+    <a href="/staff/products">Products</a>
+    {% if user.role == "manager" %}<a href="/staff/people">People</a>{% endif %}
+  </nav>
+  <form method="post" action="/staff/logout"><a href="/staff/password">{{ user.name }}</a> <button class="quiet">Log out</button></form>
+</header>
+{% endif %}
+<main>
+{% if message %}<p class="note good" role="status">{{ message }}</p>{% endif %}
+{% if problem %}<p class="note bad" role="alert">{{ problem }}</p>{% endif %}
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

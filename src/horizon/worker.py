@@ -10,7 +10,7 @@ from datetime import timedelta
 
 import httpx
 from sqlalchemy import Connection, Engine, exists, select, text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from horizon.channels.gyg.notifier import Notifier
@@ -96,6 +96,10 @@ class Worker:
     def close(self) -> None:
         """Let another worker take over."""
         if self._lock is not None:
+            try:
+                self._lock.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": _LOCK_ID})
+            except SQLAlchemyError:
+                pass  # The connection is gone, and the lock with it.
             # Really close it: back in the pool, the connection would keep the lock.
             self._lock.invalidate()
             self._lock.close()

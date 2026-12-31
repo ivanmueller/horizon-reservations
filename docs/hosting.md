@@ -36,6 +36,7 @@ Under *Settings → Secrets and variables → Actions*:
 | `SANDBOX_APP_NAME` | Variable | Another name, if `horizon-tours-sandbox` is taken |
 | `SANDBOX_FLY_ORG` | Variable | A company account at Fly.io. The free allowance is only for personal ones |
 | `SANDBOX_GYG_PREVIOUS_PASSWORD` | Secret | While changing GYG's password: the old one, still accepted |
+| `SANDBOX_STAFF_PASSWORD` | Secret | Password of the staff page's main account, `owner`: 12 or more characters. Change it here to reset it |
 | `SANDBOX_DATABASE_URL` | Secret | Use a Supabase database instead; see below |
 
 ## Good to know

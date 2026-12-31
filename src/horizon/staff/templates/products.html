@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "macros.html" import status, action %}
+{% block title %}Products – Horizon{% endblock %}
+{% block main %}
+<h1>Products</h1>
+{% for listing, channel in rows %}
+<section class="card">
+  <h2>{{ listing.product.name }} {{ status("on sale" if listing.active and listing.product.active else "paused") }}</h2>
+  <p class="soft">On {{ channel.name }} as {{ listing.external_id }}. Sales close {{ listing.product.cutoff_seconds // 60 }} minutes before departure. Up to {{ listing.product.max_party }} people per booking.</p>
+  {% if user.role == "manager" %}
+  {% if listing.active %}{{ action("Pause all sales on " ~ channel.name, "/staff/products/%d/pause"|format(listing.id), "Pause", "No date of this product can be booked there until you resume it. Existing bookings are kept.", danger=True) }}
+  {% else %}{{ action("Resume sales on " ~ channel.name, "/staff/products/%d/resume"|format(listing.id), "Resume", "All dates that are not stopped can be booked again.") }}{% endif %}
+  {% endif %}
+</section>
+{% else %}<p class="card">No products yet.</p>{% endfor %}
+{% endblock %}
