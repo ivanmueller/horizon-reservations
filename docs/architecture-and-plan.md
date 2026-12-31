@@ -99,7 +99,7 @@ The first row is a synthetic example.
 | Bad category | The partner FAQ says `INVALID_CATEGORY`; the spec says `INVALID_TICKET_CATEGORY` | Follow the spec |
 | Unknown product on `book` | The overview allows `INVALID_PRODUCT` everywhere; the `book` spec omits it | `VALIDATION_FAILURE` |
 | `book` request | The schema requires `currency`, `retailPrice` and `comment`; three of GYG's own examples omit one or more | Accept requests without them, and ignore senseless prices |
-| Notification sandbox | The change log mentions one; the spec lists only production | Take the URL from the Integrator Portal and keep it in configuration |
+| Notification sandbox | The change log mentions one; the spec lists only production | `https://supplier-api.getyourguide.com/sandbox` answers (401 without credentials, while made-up paths give 404). The portal does not show it |
 
 ---
 

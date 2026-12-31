@@ -21,7 +21,9 @@ Two small servers on Fly.io in Ashburn, Virginia: one for the application, one f
 
 **4. Integrator Portal:** enter that address, the username `gyg-horizon-sandbox` and the password from step 2. The test products are `HT-TEST-LAKE` and `HT-TEST-TWOLAKES`.
 
-**5. Notifications, when you reach that test:** add the values the portal shows as `SANDBOX_NOTIFY_URL`, `SANDBOX_NOTIFY_USERNAME` and `SANDBOX_NOTIFY_PASSWORD`, then run the workflow again.
+**5. Notifications, when you reach that test:** add the credentials from the bottom of the portal's *Testing Configuration* page as the secrets `SANDBOX_NOTIFY_USERNAME` and `SANDBOX_NOTIFY_PASSWORD`, then run the workflow again. Messages go to GetYourGuide's test address, `https://supplier-api.getyourguide.com/sandbox`; `SANDBOX_NOTIFY_URL` can replace it.
+
+**6. Sync check:** each run ends by playing GetYourGuide against the sandbox: hold, book, change, sell out, cancel. The run's summary shows the seats after every step.
 
 After this, every change that passes the tests goes online by itself.
 

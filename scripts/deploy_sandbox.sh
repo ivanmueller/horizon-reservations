@@ -18,6 +18,11 @@ if (( ${#GYG_PASSWORD} < 24 )); then
   exit 1
 fi
 
+# GetYourGuide's test address for notifications. Not in its documentation, but it answers.
+if [[ -z "${NOTIFY_URL:-}" && -n "${NOTIFY_USERNAME:-}" && -n "${NOTIFY_PASSWORD:-}" ]]; then
+  NOTIFY_URL="https://supplier-api.getyourguide.com/sandbox"
+fi
+
 app="${APP_NAME:-horizon-tours-sandbox}"
 if ! flyctl status --app "$app" >/dev/null 2>&1; then
   flyctl apps create "$app" --org "${FLY_ORG:-personal}"
@@ -92,5 +97,11 @@ answer=$(curl -sS --fail --retry 10 --retry-delay 3 --retry-all-errors --max-tim
 if [[ "$answer" != *'"vacancies"'* ]]; then
   echo "::error::The sandbox runs but gave an unexpected answer: ${answer:0:300}"
   exit 1
+fi
+python3 scripts/sync_check.py "$url"
+if [[ -n "${NOTIFY_URL:-}" ]]; then
+  echo "What is waiting to be sent to GetYourGuide, or was refused:"
+  timeout 60 flyctl ssh console --app "$app" \
+    -C "horizon notifications getyourguide status --by release" || echo "Could not look."
 fi
 echo "::notice::The sandbox works. Address for GetYourGuide: $url"
